@@ -4,7 +4,7 @@ import { useGameDataStore, selectGameData } from '../store/gameDataStore'
 import { useUiStore } from '../store/uiStore'
 import { useBlockStore, selectAppState } from '../store/blockStore'
 import { usePlansStore, selectActivePlanEntry } from '../store/plansStore'
-import { customSourceId, customFilename, normalizeDatasetId } from '../store/sourceId'
+import { customSourceId, customFilename, normalizeDatasetId, GAME_DATA_SOURCE_KEY } from '../store/sourceId'
 import { removeCustomPlans, checkPlanImport, importPlanAsNew, exportFileName, exportPlanJson, makeDataSetStamp, dataSetMismatchMessage } from '../store/persistence'
 import type { AppState, GameData, PlanDataSetStamp } from '../data/types'
 import { SERVER_DATASETS, DATASET_LABELS, dataSetName, type ServerDatasetId } from '../store/dataSets'
@@ -18,19 +18,17 @@ import { useViewerTriggerName } from '../viewer/viewer'
 import { ViewerMenuItem, ViewerStatusDot, ViewerTroubleshootDialog } from './ViewerMenu'
 import { LayersIcon, ChevronDownIcon, DownloadIcon, UploadIcon } from './icons'
 
-const STORAGE_KEY = 'factorio-planner:game-data-source'
-
 /**
  * The persisted data set id. Older versions stored `kompetenz-seablock/`; that
  * value is normalised and rewritten so it no longer matches nothing.
  */
 function readPersistedDatasetId(): string | null {
-  const stored = localStorage.getItem(STORAGE_KEY)
+  const stored = localStorage.getItem(GAME_DATA_SOURCE_KEY)
   if (stored === null) return null
   const normalized = normalizeDatasetId(stored)
   if (normalized !== stored) {
     try {
-      localStorage.setItem(STORAGE_KEY, normalized)
+      localStorage.setItem(GAME_DATA_SOURCE_KEY, normalized)
     } catch {
       // Quota full or storage blocked: the normalised id is still usable.
     }
@@ -168,7 +166,7 @@ function useGameDataSource(): GameDataSource {
       return
     }
     setSelectedValue(id)
-    localStorage.setItem(STORAGE_KEY, id)
+    localStorage.setItem(GAME_DATA_SOURCE_KEY, id)
     removeCustomPlans()
     importUrl(dataset.url, dataset.id)
   }
@@ -185,7 +183,7 @@ function useGameDataSource(): GameDataSource {
       reportError('Could not store the uploaded file', err)
       return
     }
-    localStorage.removeItem(STORAGE_KEY)
+    localStorage.removeItem(GAME_DATA_SOURCE_KEY)
     setSelectedValue(customSourceId(file.name))
     importFile(file)
   }

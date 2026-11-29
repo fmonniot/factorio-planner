@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import { selectDataset, expectDataset } from './support/appMenu'
+import { PLAN_LIST_KEY } from '../src/store/sourceId'
 
 const GAME_DATA_PATH = path.resolve('public/data/nullius/game-data.json')
 const STORAGE_KEY = 'factorio-planner:game-data-source'
@@ -155,5 +156,10 @@ test.describe('game data source selector', () => {
     expect(entry).toBeNull()
     const stored = await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)
     expect(stored).toBe('nullius')
+    const planDataSets = await page.evaluate((key) => {
+      const list = JSON.parse(localStorage.getItem(key) ?? '{"plans":[]}') as { plans: { dataSet: string | null }[] }
+      return list.plans.map(p => p.dataSet)
+    }, PLAN_LIST_KEY)
+    expect(planDataSets.filter(d => d?.startsWith('custom:'))).toEqual([])
   })
 })

@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useState, useMemo, type ReactNode } from 'react'
 import { useGameDataStore } from '../store/gameDataStore'
 import { useBlockStore } from '../store/blockStore'
-import { usePlansStore, selectActivePlanEntry } from '../store/plansStore'
+import { usePlansStore, selectActivePlanEntry, plansOfDataSet } from '../store/plansStore'
 import type { LoadAppStateResult } from '../store/persistence'
 import { switchPlan, createPlan, duplicatePlan, renamePlan, deletePlan } from '../store/persistence'
 import { Modal } from './Modal'
@@ -32,12 +32,15 @@ interface PlanSection {
  */
 export function usePlanSection(): PlanSection {
   const status = useGameDataStore(s => s.status)
-  const index = usePlansStore(s => s.index)
+  const plans = usePlansStore(s => s.plans)
+  const sourceId = usePlansStore(s => s.sourceId)
+  const activePlanId = usePlansStore(s => s.activePlanId)
   const active = usePlansStore(selectActivePlanEntry)
+  const listed = useMemo(() => plansOfDataSet(plans, sourceId), [plans, sourceId])
   const activeBlockCount = useBlockStore(s => s.blocks.length)
   const [dialog, setDialog] = useState<PlanDialog>(null)
 
-  if (index === null || !active) return { active: null, renderItems: () => null, dialogs: null }
+  if (sourceId === null || !active) return { active: null, renderItems: () => null, dialogs: null }
 
   const close = () => setDialog(null)
   // Run a plan action; a refused one (stale plan, changed game data) is shown instead of silently ignored.
@@ -45,13 +48,12 @@ export function usePlanSection(): PlanSection {
   const loaded = status.type === 'loaded'
 
   function renderItems(closeMenu: (returnFocus: boolean) => void) {
-    if (index === null) return null
     return (
       <>
         <div aria-hidden className="text-[11px] uppercase tracking-wide text-gray-400 px-3 pt-2 pb-1">Plans</div>
         <div role="group" aria-label="Plans" className="flex flex-col">
-          {index.plans.map(p => {
-            const checked = p.id === index.activePlanId
+          {listed.map(p => {
+            const checked = p.id === activePlanId
             return (
               <TipWrap key={p.id} tip={p.name} when={!loaded} className="flex flex-col">
                 <button
@@ -103,7 +105,7 @@ export function usePlanSection(): PlanSection {
           <h2 className="font-semibold text-gray-100 mb-2">Delete plan &quot;{active.name}&quot;?</h2>
           <p className="text-gray-300 mb-3">
             Its {activeBlockCount} {activeBlockCount === 1 ? 'block' : 'blocks'} will be lost. This cannot be undone; export it first to keep it.
-            {index.plans.length === 1 && ' An empty plan replaces it.'}
+            {listed.length === 1 && ' An empty plan replaces it.'}
           </p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={close} className={SECONDARY_BUTTON}>Cancel</button>

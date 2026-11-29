@@ -472,16 +472,16 @@ describe('WorkspaceMenu default machines', () => {
 
 describe('WorkspaceMenu plan import', () => {
   beforeEach(() => {
-    usePlansStore.setState({ sourceId: null, index: null })
+    usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null })
     useGameDataStore.setState({
       status: { type: 'loaded', gameData: { ...makeMenuGameData(), recipes: {}, items: {} } as GameData, sourceId: 'nullius' },
     })
     activateDataSet('nullius')
   })
 
-  afterEach(() => { usePlansStore.setState({ sourceId: null, index: null }) })
+  afterEach(() => { usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null }) })
 
-  const planCount = () => usePlansStore.getState().index?.plans.length
+  const planCount = () => usePlansStore.getState().plans.length
   const planFile = (name: string, goalItem?: string, dataSet?: unknown) => {
     const block = makeEmptyBlock('Imported')
     if (goalItem) block.products = [{ id: 'g', itemId: goalItem, extraRate: 60 }]
@@ -501,7 +501,7 @@ describe('WorkspaceMenu plan import', () => {
     render(<WorkspaceMenu />)
     await pick(planFile('clean.json'))
     await waitFor(() => expect(planCount()).toBe(2))
-    expect(usePlansStore.getState().index!.plans[1].name).toBe('clean')
+    expect(usePlansStore.getState().plans[1].name).toBe('clean')
     expect(screen.queryByRole('heading')).not.toBeInTheDocument()
   })
 
@@ -568,7 +568,7 @@ describe('WorkspaceMenu plan export', () => {
   const originalUrl = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
   beforeEach(() => {
     blobs = []
-    usePlansStore.setState({ sourceId: null, index: null })
+    usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null })
     useGameDataStore.setState({
       status: { type: 'loaded', gameData: { ...makeMenuGameData(), recipes: {}, items: {} } as GameData, sourceId: 'nullius' },
     })
@@ -581,7 +581,7 @@ describe('WorkspaceMenu plan export', () => {
   afterEach(() => {
     URL.createObjectURL = originalUrl.create
     URL.revokeObjectURL = originalUrl.revoke
-    usePlansStore.setState({ sourceId: null, index: null })
+    usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null })
   })
 
   it('stamps the exported file with the loaded data set', async () => {

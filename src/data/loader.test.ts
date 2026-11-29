@@ -5,6 +5,7 @@ import {
   loadGameDataFromJson,
   parseAppState,
   parsePlanIndex,
+  parseLegacyPlanIndex,
   parsePlanDataSetStamp,
   AppStateLoadError,
   GameDataLoadError,
@@ -1479,13 +1480,41 @@ describe('parseAppState — horizonTechnologyIds', () => {
 })
 
 describe('parsePlanIndex', () => {
-  it('accepts a valid index', () => {
-    const index = { activePlanId: 'a', plans: [{ id: 'a', name: 'Plan 1' }] }
+  const entry = { id: 'a', name: 'Plan 1', dataSet: 'nullius', updatedAt: '2026-01-01T00:00:00.000Z' }
+
+  it('accepts a valid list', () => {
+    const index = { lastPlanId: 'a', plans: [entry] }
+    expect(parsePlanIndex(index)).toEqual(index)
+  })
+
+  it('accepts a plan of no known data set and no last plan', () => {
+    const index = { lastPlanId: null, plans: [{ ...entry, dataSet: null }] }
     expect(parsePlanIndex(index)).toEqual(index)
   })
 
   it('throws AppStateLoadError when plans is missing', () => {
-    expect(() => parsePlanIndex({ activePlanId: 'a' })).toThrow(AppStateLoadError)
+    expect(() => parsePlanIndex({ lastPlanId: 'a' })).toThrow(AppStateLoadError)
+  })
+
+  it('throws AppStateLoadError when a plan has no updatedAt', () => {
+    const { updatedAt: _updatedAt, ...withoutTime } = entry
+    void _updatedAt
+    expect(() => parsePlanIndex({ lastPlanId: 'a', plans: [withoutTime] })).toThrow(AppStateLoadError)
+  })
+
+  it('throws AppStateLoadError on the index of older versions', () => {
+    expect(() => parsePlanIndex({ activePlanId: 'a', plans: [{ id: 'a', name: 'Plan 1' }] })).toThrow(AppStateLoadError)
+  })
+})
+
+describe('parseLegacyPlanIndex', () => {
+  it('accepts the per-data-set index of older versions', () => {
+    const index = { activePlanId: 'a', plans: [{ id: 'a', name: 'Plan 1' }] }
+    expect(parseLegacyPlanIndex(index)).toEqual(index)
+  })
+
+  it('throws AppStateLoadError when plans is missing', () => {
+    expect(() => parseLegacyPlanIndex({ activePlanId: 'a' })).toThrow(AppStateLoadError)
   })
 })
 

@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { WorkspaceMenu } from './WorkspaceMenu'
 import { useGameDataStore } from '../store/gameDataStore'
 import { usePlansStore } from '../store/plansStore'
 import { useBlockStore, makeEmptyBlock } from '../store/blockStore'
 import { activateDataSet } from '../store/persistence'
+import { PLAN_LIST_KEY } from '../store/sourceId'
 import { makeMenuGameData } from '../test/menuGameData'
 
 const loaded = () => useGameDataStore.setState({
@@ -14,13 +15,13 @@ const loaded = () => useGameDataStore.setState({
 
 beforeEach(() => {
   localStorage.clear()
-  usePlansStore.setState({ sourceId: null, index: null })
+  usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null })
   const block = makeEmptyBlock('Factory')
   useBlockStore.setState({ blocks: [block], activeBlockId: block.id, horizonTechnologyIds: [], defaultMachineOverrides: {}, history: {} })
   useGameDataStore.setState({ status: { type: 'empty' } })
 })
 
-afterEach(() => { usePlansStore.setState({ sourceId: null, index: null }) })
+afterEach(() => { usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null }) })
 
 function activate() {
   loaded()
@@ -29,7 +30,7 @@ function activate() {
 
 const trigger = () => screen.getByRole('button', { name: /^(Plan: |Choose game data)/ })
 const openMenu = () => userEvent.click(trigger())
-const planNames = () => usePlansStore.getState().index!.plans.map(p => p.name)
+const planNames = () => usePlansStore.getState().plans.map(p => p.name)
 
 describe('Plans section of the workspace menu', () => {
   it('has no Plans section or action tiles before a data set is active', async () => {
@@ -76,6 +77,29 @@ describe('Plans section of the workspace menu', () => {
     await openMenu()
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Plan 1' }))
     expect(screen.getByRole('button', { name: 'Plan: Plan 1' })).toBeInTheDocument()
+  })
+
+  describe('with plans of another data set stored', () => {
+    const seablock = (id: string, name: string) => ({ id, name, dataSet: 'kompetenz-seablock', updatedAt: '2026-01-01T00:00:00.000Z' })
+    beforeEach(() => {
+      localStorage.setItem(PLAN_LIST_KEY, JSON.stringify({ lastPlanId: null, plans: [seablock('s1', 'Sea one'), seablock('s2', 'Sea two')] }))
+    })
+
+    it('does not list them as radio items', async () => {
+      activate()
+      render(<WorkspaceMenu />)
+      await openMenu()
+      expect(within(screen.getByRole('group', { name: 'Plans' })).getAllByRole('menuitemradio').map(el => el.textContent?.replace('✓', '').trim())).toEqual(['Plan 1'])
+      expect(planNames()).toEqual(['Sea one', 'Sea two', 'Plan 1'])
+    })
+
+    it('still says an empty plan replaces the only plan of the loaded data set', async () => {
+      activate()
+      render(<WorkspaceMenu />)
+      await openMenu()
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Delete plan' }))
+      expect(screen.getByText(/An empty plan replaces it\./)).toBeInTheDocument()
+    })
   })
 
   describe('rename', () => {

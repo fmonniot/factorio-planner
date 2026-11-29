@@ -1,17 +1,16 @@
 import { type Page } from '@playwright/test'
 import fs from 'fs'
-import { legacyPlanStorageKey, planIndexKey, planKey } from '../../src/store/sourceId'
+import { normalizeDatasetId, planKey, PLAN_LIST_KEY, GAME_DATA_SOURCE_KEY } from '../../src/store/sourceId'
 
-// Plans are stored per data set, several per data set (see src/store/persistence.ts).
-const GAME_DATA_KEY = 'factorio-planner:game-data-source'
+// Plans are stored as one list plus one key per plan (see src/store/persistence.ts).
+const FIXTURE_PLAN_ID = 'e2e-fixture-plan'
 
 /**
  * Load a plan fixture JSON into the app via localStorage injection.
  *
- * The fixture is seeded under the old single-plan key, so the app migrates it
- * into the plan list (as the active "Plan 1" on a fresh profile). The seed
- * runs on every navigation, so each reload adds one more plan; specs that
- * count plans must not use this.
+ * The fixture is seeded as the one plan of the data set, "Plan 1", and as the
+ * plan the last tab opened. The seed runs on every navigation, so a reload
+ * shows the fixture again as the only plan and drops the edits made since.
  *
  * Plants localStorage with `addInitScript` so it is set before any page
  * script runs, then navigates once. Avoids the goto → evaluate → reload
@@ -31,28 +30,37 @@ export async function loadPlanFixture(
   gameDataSource: 'nullius' | 'kompetenz-seablock' | null = 'nullius',
 ): Promise<void> {
   const json = fs.readFileSync(planFixturePath, 'utf8')
+  const dataSet = gameDataSource ?? 'nullius'
   await page.addInitScript(
-    ({ stateKey, stateJson, gameDataKey, gameDataValue }) => {
-      localStorage.setItem(stateKey, stateJson)
+    ({ listKey, listJson, bodyKey, bodyJson, gameDataKey, gameDataValue }) => {
+      localStorage.setItem(listKey, listJson)
+      localStorage.setItem(bodyKey, bodyJson)
       if (gameDataValue) localStorage.setItem(gameDataKey, gameDataValue)
     },
     {
-      stateKey: legacyPlanStorageKey(gameDataSource ?? 'nullius'),
-      stateJson: json,
-      gameDataKey: GAME_DATA_KEY,
+      listKey: PLAN_LIST_KEY,
+      listJson: JSON.stringify({
+        lastPlanId: FIXTURE_PLAN_ID,
+        plans: [{ id: FIXTURE_PLAN_ID, name: 'Plan 1', dataSet, updatedAt: '2026-01-01T00:00:00.000Z' }],
+      }),
+      bodyKey: planKey(FIXTURE_PLAN_ID),
+      bodyJson: json,
+      gameDataKey: GAME_DATA_SOURCE_KEY,
       gameDataValue: gameDataSource,
     },
   )
   await page.goto('./')
 }
 
-/** The active plan of a data set as saved in localStorage (parsed JSON). */
+/** The plan the last tab opened, as saved in localStorage (parsed JSON); throws unless it belongs to `sourceId`. */
 export async function readActivePlan(page: Page, sourceId: string): Promise<unknown> {
   return page.evaluate(
-    ({ indexKey, keyPrefix }) => {
-      const index = JSON.parse(localStorage.getItem(indexKey)!) as { activePlanId: string }
-      return JSON.parse(localStorage.getItem(keyPrefix + index.activePlanId)!)
+    ({ listKey, keyPrefix, dataSet }) => {
+      const list = JSON.parse(localStorage.getItem(listKey)!) as { lastPlanId: string | null; plans: { id: string; dataSet: string | null }[] }
+      const entry = list.plans.find(p => p.id === list.lastPlanId)
+      if (!entry || entry.dataSet !== dataSet) throw new Error(`The plan last opened is not a plan of ${dataSet}`)
+      return JSON.parse(localStorage.getItem(keyPrefix + entry.id)!)
     },
-    { indexKey: planIndexKey(sourceId), keyPrefix: planKey(sourceId, '') },
+    { listKey: PLAN_LIST_KEY, keyPrefix: planKey(''), dataSet: normalizeDatasetId(sourceId) },
   )
 }

@@ -768,11 +768,21 @@ export const PlanDataSetStampSchema = z.object({
   factorioVersion: z.string().optional(),
 })
 
-/** One saved plan of a data set, as listed in its plan index. */
-export const PlanEntrySchema = z.object({ id: z.string().min(1), name: z.string() })
+/** One saved plan: its name, the data set it was made for, and when its content last changed. */
+export const PlanEntrySchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  /** Normalised source id (`nullius`, `kompetenz-seablock`, `custom:<file>#<fp>`); null when unknown. */
+  dataSet: z.string().min(1).nullable(),
+  /** ISO time of the last autosave that changed the plan, or of its creation or migration. */
+  updatedAt: z.string().datetime(),
+})
 
-/** The plans saved for one data set, and which of them is active. */
-export const PlanIndexSchema = z.object({ activePlanId: z.string(), plans: z.array(PlanEntrySchema) })
+/** Every saved plan in library order, and the plan the last tab opened. */
+export const PlanIndexSchema = z.object({ lastPlanId: z.string().min(1).nullable(), plans: z.array(PlanEntrySchema) })
+
+/** The per-data-set index of older versions; only read by the migration. */
+export const LegacyPlanIndexSchema = z.object({ activePlanId: z.string(), plans: z.array(z.object({ id: z.string().min(1), name: z.string() })) })
 
 // ---------------------------------------------------------------------------
 // Canonical types — derived from the schema, not written by hand.
@@ -817,6 +827,7 @@ export type AppState = z.output<typeof AppStateSchema>
 export type PlanDataSetStamp = z.output<typeof PlanDataSetStampSchema>
 export type PlanEntry = z.output<typeof PlanEntrySchema>
 export type PlanIndex = z.output<typeof PlanIndexSchema>
+export type LegacyPlanIndex = z.output<typeof LegacyPlanIndexSchema>
 
 // Input types — what the schema accepts before transforms (useful in tests).
 export type GameDataInput = z.input<typeof GameDataSchema>
