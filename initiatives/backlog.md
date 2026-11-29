@@ -51,7 +51,6 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 
 ## Data sets
 
-- [ ] **Plans first.** Make the plan the primitive: a plan records its game data set, opening it loads that data, and the player picks the data set only when creating a plan. Several uploads side by side, a plan library as the landing view. Design and phases in [plans-first/](plans-first/plan.md).
 - [ ] **A way out of the needs-file dialog.** Importing a plan stamped with an upload asks for that very file (the match is on the exact upload id, name included). A player who has the same mod set stored under another file name (say `game-data (1).json` against the stamped `game-data.json`) can only upload the right-named file or Cancel; the dialog offers neither "use the stored upload" nor a way back to the which-game question. Offer one: use that stored upload, or a "Choose another game" escape to the question.
 - [ ] **Icon layers with 0 < `tint` alpha < 1 are composited as opaque.** `compositeIconLayers` ignores a fractional tint alpha, so such layers are drawn too strongly (565 items, 588 recipes, 119 fluids and 24 technologies in the Seablock dump). Fixing it changes the `nullius-ethylene` golden (layer 0 has alpha 0.7) and needs a re-export of the affected icons.
 - [ ] **More bundled data sets.** Nullius and Seablock are bundled. Candidates: vanilla Factorio 2.0.

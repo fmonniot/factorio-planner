@@ -1,6 +1,6 @@
 # Plans first: the plan is the only thing the player picks
 
-Status: Active
+Status: Shipped
 
 Today a plan lives inside a game data set: to open a plan of another game the player first switches the data set in the workspace menu, then picks the plan from that data set's list. That follows the implementation (a data set must be loaded before its plans can be shown) but not the player's view, where a plan is "my Seablock base" and the game data is a detail of it. [PR #451](https://github.com/fmonniot/factorio-planner/pull/451) tried to add a "no plan open" screen and ran into this: the editor has to cope with game data and no plan, a plan with no game data yet, and a placeholder block hidden behind a screen.
 
@@ -22,7 +22,7 @@ This initiative makes the plan the primitive. A plan records the data set it was
 
 ## Storage
 
-Today (see [spec/data-model.md](../../spec/data-model.md#app-state-persisted)): one index per data set, `factorio-planner:plan-index:<sourceId>`, plans at `factorio-planner:plan:<sourceId>/<planId>`, the chosen bundled data set in `factorio-planner:game-data-source` (`WorkspaceMenu.tsx`), and one upload in IndexedDB (`factorio-planner` database, `game-data` store, key `custom`).
+Today (see [spec/data-model.md](../../../spec/data-model.md#app-state-persisted)): one index per data set, `factorio-planner:plan-index:<sourceId>`, plans at `factorio-planner:plan:<sourceId>/<planId>`, the chosen bundled data set in `factorio-planner:game-data-source` (`WorkspaceMenu.tsx`), and one upload in IndexedDB (`factorio-planner` database, `game-data` store, key `custom`).
 
 After:
 
@@ -62,7 +62,7 @@ Today an import is checked against whatever data set is loaded, and a stamp nami
 - A file without a stamp (or with a malformed one) asks which game the plan is for.
 - The unknown-ids check runs against the plan's own data set and keeps its wording. "The loaded game data changed; pick the file again." goes away, since an import no longer depends on what is loaded.
 
-The [share by URL](../share-by-url/plan.md) design says its import uses "the same data-set check as a file import"; it gets this behaviour for free.
+The [share by URL](../../share-by-url/plan.md) design says its import uses "the same data-set check as a file import"; it gets this behaviour for free.
 
 ## Phases
 
@@ -75,7 +75,7 @@ Each phase is one pull request, with its spec, README and e2e updates.
 - [x] Plan actions (new, switch, rename, duplicate, delete, import) on the single list; `plansStore` holds the whole list.
 - [x] No visible change yet: the workspace menu's Plans section shows the loaded data set's plans (the list filtered by `dataSet`), and the data-set radio group still drives loading.
 - [x] `updatedAt` written by the autosave.
-- [x] Specs: [data-model.md](../../spec/data-model.md#app-state-persisted) (storage, migration, several tabs) and [ui.md](../../spec/ui.md#game-data-set) (storage paragraph).
+- [x] Specs: [data-model.md](../../../spec/data-model.md#app-state-persisted) (storage, migration, several tabs) and [ui.md](../../../spec/ui.md#game-data-set) (storage paragraph).
 
 ### Phase 2 — several uploads
 
