@@ -35,6 +35,7 @@ export type {
   PlanDataSetStamp,
   PlanEntry,
   PlanIndex,
+  LegacyPlanIndex,
 } from './schema'
 
 // ---------------------------------------------------------------------------

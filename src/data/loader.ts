@@ -1,5 +1,5 @@
-import { GameDataSchema, AppStateSchema, PlanIndexSchema, PlanDataSetStampSchema } from './schema'
-import type { GameData, AppState, PlanIndex, PlanDataSetStamp } from './schema'
+import { GameDataSchema, AppStateSchema, PlanIndexSchema, LegacyPlanIndexSchema, PlanDataSetStampSchema } from './schema'
+import type { GameData, AppState, PlanIndex, LegacyPlanIndex, PlanDataSetStamp } from './schema'
 
 export class GameDataLoadError extends Error {
   readonly issues: { path: string; message: string }[]
@@ -88,6 +88,18 @@ export function parsePlanDataSetStamp(raw: unknown): PlanDataSetStamp | null {
  */
 export function parsePlanIndex(raw: unknown): PlanIndex {
   const result = PlanIndexSchema.safeParse(raw)
+  if (!result.success) {
+    throw new AppStateLoadError(formatZodError(result.error))
+  }
+  return result.data
+}
+
+/**
+ * Parse and validate a raw JSON value as the per-data-set plan index of older versions.
+ * Throws AppStateLoadError if validation fails.
+ */
+export function parseLegacyPlanIndex(raw: unknown): LegacyPlanIndex {
+  const result = LegacyPlanIndexSchema.safeParse(raw)
   if (!result.success) {
     throw new AppStateLoadError(formatZodError(result.error))
   }

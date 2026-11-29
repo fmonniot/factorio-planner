@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
+import fs from 'fs'
+import { PLAN_LIST_KEY } from '../src/store/sourceId'
 import { selectDataset } from './support/appMenu'
-import { loadPlanFixture } from './support/loadPlan'
 import { pane } from './support/summary'
 import {
   planTrigger, planNames, expectPlanNames, switchToPlan, renameActivePlan, runPlanAction, deleteActivePlan,
@@ -90,16 +91,38 @@ test.describe('multiple plans per data set', () => {
   })
 })
 
-test('a plan stored in the old single-plan shape is migrated', async ({ page }) => {
-  await loadPlanFixture(page, path.resolve('e2e/fixtures/block-connection.json'))
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
+test('a stored layout from the previous version migrates', async ({ page }) => {
+  const read = (name: string) => fs.readFileSync(path.resolve('e2e/fixtures', name), 'utf8')
+  const gears = read('block-connection.json')
+  const seablock = read('block-tabs-seablock.json')
+  await page.goto('./')
+  await page.evaluate(({ gears, seablock }) => {
+    localStorage.clear()
+    localStorage.setItem('factorio-planner:ui', JSON.stringify({ summaryCollapsed: false }))
+    localStorage.setItem('factorio-planner:game-data-source', 'nullius')
+    localStorage.setItem('factorio-planner:plan-index:nullius', JSON.stringify({ activePlanId: 'b', plans: [{ id: 'a', name: 'Iron' }, { id: 'b', name: 'Gears' }] }))
+    localStorage.setItem('factorio-planner:plan:nullius/a', gears)
+    localStorage.setItem('factorio-planner:plan:nullius/b', gears)
+    localStorage.setItem('factorio-planner:app-state:kompetenz-seablock', seablock)
+  }, { gears, seablock })
+  await page.reload()
+
+  await expectPlan(page, 'Gears')
   await expect(page.locator('[data-testid="block-tab"] button[aria-label="Gears"]')).toBeVisible()
-  await expectPlan(page, 'Plan 1')
-  // The seed script re-adds the old key on every navigation, so it is gone only
-  // until the next one; right after this load the app has already moved it.
+  expect(await planNames(page)).toEqual(['Iron', 'Gears'])
   const keys = await page.evaluate(() => Object.keys(localStorage))
-  expect(keys).not.toContain('factorio-planner:app-state:nullius')
-  expect(keys.some(k => k.startsWith('factorio-planner:plan-index:nullius'))).toBe(true)
+  expect(keys.filter(k => k.startsWith('factorio-planner:plan-index:') || k.startsWith('factorio-planner:app-state'))).toEqual([])
+  expect(keys.filter(k => k.startsWith('factorio-planner:plan:nullius/'))).toEqual([])
+  const readList = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!) as { lastPlanId: string | null; plans: { name: string; dataSet: string | null }[] }, PLAN_LIST_KEY)
+  const list = await readList()
+  expect(list.plans.map(p => [p.name, p.dataSet])).toEqual([['Iron', 'nullius'], ['Gears', 'nullius'], ['Plan 1', 'kompetenz-seablock']])
+  expect(list.lastPlanId).toBe('b')
+
+  await selectDataset(page, 'Seablock')
+  await expectPlan(page, 'Plan 1')
+  expect(await planNames(page)).toEqual(['Plan 1'])
+  await page.reload()
+  expect((await readList()).plans).toHaveLength(3)
 })
 
 test.describe('two tabs', () => {

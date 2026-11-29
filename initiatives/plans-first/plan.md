@@ -1,6 +1,6 @@
 # Plans first: the plan is the only thing the player picks
 
-Status: Future
+Status: Active
 
 Today a plan lives inside a game data set: to open a plan of another game the player first switches the data set in the workspace menu, then picks the plan from that data set's list. That follows the implementation (a data set must be loaded before its plans can be shown) but not the player's view, where a plan is "my Seablock base" and the game data is a detail of it. [PR #451](https://github.com/fmonniot/factorio-planner/pull/451) tried to add a "no plan open" screen and ran into this: the editor has to cope with game data and no plan, a plan with no game data yet, and a placeholder block hidden behind a screen.
 
@@ -70,12 +70,12 @@ Each phase is one pull request, with its spec, README and e2e updates.
 
 ### Phase 1 — one plan list
 
-- [ ] `PlanIndexSchema` and `PlanEntrySchema` in `src/data/schema.ts` for the new shape; `parsePlanIndex` reads it.
-- [ ] Migration (above) in `src/store/persistence.ts`, with unit tests for every old layout, including a failed copy and a quota error mid-migration.
-- [ ] Plan actions (new, switch, rename, duplicate, delete, import) on the single list; `plansStore` holds the whole list.
-- [ ] No visible change yet: the workspace menu's Plans section shows the loaded data set's plans (the list filtered by `dataSet`), and the data-set radio group still drives loading.
-- [ ] `updatedAt` written by the autosave.
-- [ ] Specs: [data-model.md](../../spec/data-model.md#app-state-persisted) (storage, migration, several tabs) and [ui.md](../../spec/ui.md#game-data-set) (storage paragraph).
+- [x] `PlanIndexSchema` and `PlanEntrySchema` in `src/data/schema.ts` for the new shape; `parsePlanIndex` reads it.
+- [x] Migration (above) in `src/store/persistence.ts`, with unit tests for every old layout, including a failed copy and a quota error mid-migration.
+- [x] Plan actions (new, switch, rename, duplicate, delete, import) on the single list; `plansStore` holds the whole list.
+- [x] No visible change yet: the workspace menu's Plans section shows the loaded data set's plans (the list filtered by `dataSet`), and the data-set radio group still drives loading.
+- [x] `updatedAt` written by the autosave.
+- [x] Specs: [data-model.md](../../spec/data-model.md#app-state-persisted) (storage, migration, several tabs) and [ui.md](../../spec/ui.md#game-data-set) (storage paragraph).
 
 ### Phase 2 — several uploads
 

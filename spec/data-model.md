@@ -497,39 +497,95 @@ Things to keep in mind when reading a bundle:
 
 ## App state (persisted)
 
-The user's work is a set of plans, each an `AppState`. A game data set (`nullius`,
-`kompetenz-seablock`, `custom:<filename>#<modSet fingerprint>`; trailing slashes dropped) holds several
-plans, one of them active, and the app saves to `localStorage` on every change:
+The user's work is a set of plans, each an `AppState`. Every plan of every game data set (`nullius`,
+`kompetenz-seablock`, `custom:<filename>#<modSet fingerprint>`; trailing slashes dropped) is listed in one
+stored list, and the app saves to `localStorage` on every change:
 
-- `factorio-planner:plan-index:<sourceId>` holds a `PlanIndex` (`src/data/schema.ts`, parsed by
-  `parsePlanIndex` in `src/data/loader.ts`): `{ activePlanId: string, plans: PlanEntry[] }`, where a
-  `PlanEntry` is `{ id: string, name: string }`. The list order is the menu order.
-- `factorio-planner:plan:<sourceId>/<planId>` holds one plan's `AppState`. An exported file adds a
+- `factorio-planner:plans` (`PLAN_LIST_KEY`) holds a `PlanIndex` (`src/data/schema.ts`, parsed by
+  `parsePlanIndex` in `src/data/loader.ts`): `{ lastPlanId: string | null, plans: PlanEntry[] }`. A
+  `PlanEntry` is `{ id, name, dataSet, updatedAt }`. The list order is the menu order.
+  - `dataSet` is the normalised source id of the game data the plan was made for, or `null` when it is
+    not known (a plan migrated from the global key with no stored data set choice, or rebuilt from an
+    unreadable list). The next data set loaded takes every plan whose `dataSet` is `null`.
+  - `updatedAt` is an ISO time: the last autosave that changed the plan's content, else its creation or
+    migration. Opening a plan rewrites the same content, which is not a change (a body that only differs in formatting
+    or in an older shape counts as the same); renaming is not either.
+  - `lastPlanId` is the plan the last tab opened (any data set), or `null`.
+- `factorio-planner:plan:<planId>` (`planKey`) holds one plan's `AppState`. An exported file adds a
   `dataSet` stamp (`PlanDataSetStamp`, `src/data/schema.ts`), read by `parsePlanDataSetStamp` and never
-  persisted.
-- An unreadable plan is kept under `<planKey>:corrupt`, an unreadable index under `<indexKey>:corrupt`.
-- Plans stored by older versions (`factorio-planner:app-state:<sourceId>`, and before that the global
-  `factorio-planner:app-state`) are migrated into this layout lazily when the data set is activated (see
-  [ui.md](ui.md#game-data-set)).
+  persisted. The list key is `factorio-planner:plans`, which does not start with `factorio-planner:plan:`
+  but does start with `factorio-planner:plan`: code that scans keys matches them exactly.
+- An unreadable plan is kept under `<planKey>:corrupt`, an unreadable list under `<listKey>:corrupt`.
 
 Plan ids and names are chosen by `src/store/persistence.ts`, which owns the plan actions (new, switch,
-rename, duplicate, delete, import); `src/store/plansStore.ts` mirrors the active data set's index in
-memory. Duplicating or importing a plan runs it through `clonePlan` (`src/store/blockStore.ts`), which
-gives every block, sub-plan, node, product and connection a fresh id so two plans never share ids
-(solver results and undo history are keyed by block id).
+rename, duplicate, delete, import); `src/store/plansStore.ts` holds the whole list in memory, the loaded
+data set's id and this tab's open plan. The menu shows the loaded data set's plans (`plansOfDataSet`); a
+plan action only accepts a plan of that data set. Duplicating or importing a plan runs it through
+`clonePlan` (`src/store/blockStore.ts`), which gives every block, sub-plan, node, product and connection a
+fresh id so two plans never share ids (solver results and undo history are keyed by block id).
 
-With several tabs open, every plan action re-reads the stored index and merges it into the tab's list
-before acting, and a `storage` event on the index key triggers the same merge: the stored list, order
-and names win (plans another tab created appear, plans it deleted disappear). Each tab keeps its own
-active plan; the stored `activePlanId` is that of the last tab that switched, and renaming or deleting
-another plan leaves it alone. A tab whose active plan was deleted elsewhere switches to the next (else
-previous) plan; edits are autosaved, and the autosave syncs first so it never recreates the deleted
-plan's key. The sync only runs while the data set is loaded and matches the tab's list. Plans that
-storage refused to list (quota exceeded) stay in this tab's memory until a later index write succeeds,
-and are not treated as deleted elsewhere. An unreadable index is only recovered at activation; a
-removed custom-upload index means another tab replaced the upload, and this tab then stops writing that
-data set's keys. Limitations: a plan deleted here while storage refuses the index write reappears at
-the next sync, and work in a memory-only plan is lost if the tab closes before a write succeeds.
+**Migration from older layouts.** Older versions kept one index per data set
+(`factorio-planner:plan-index:<sourceId>` with `{ activePlanId, plans: { id, name }[] }`, and
+`factorio-planner:plan:<sourceId>/<planId>` bodies), before that one plan per data set
+(`factorio-planner:app-state:<sourceId>`), and before that the global `factorio-planner:app-state`.
+`migratePlanStorage` (`src/store/persistence.ts`) moves them into the list at every start; it does
+nothing when no old key exists, so a first visit writes nothing, and a tab still running the previous
+version (which keeps writing the old keys) is merged at the next start. Per data set, in the order
+bundled data sets, other ids, uploads:
+
+1. Plans an old index lists ("stable") keep their id and name and get `dataSet` from the old key. A plan
+   whose id another data set already holds gets a derived id (the old id plus a hash of the data set's id, so
+   an interrupted run finds the same id again). Each body is copied to `plan:<planId>` and
+   the old body removed right after, one plan at a time; the old index stays until the list is written,
+   so a crash or a re-run finds the plans again (a plan with a new body and no old one is listed, and a
+   plan deleted since is not brought back). A body that cannot be copied (quota) stays under its old key
+   and its data set's old index is kept: that plan is not listed this session and is moved at a later
+   start.
+2. Loose plans get a fresh id, are named "Plan N" and listed after the stable ones: bodies no readable old
+   index lists, in sorted old-id order (all of them when the old index was unreadable, which is moved to
+   `<indexKey>:corrupt`; a body whose id the list already holds for that data set, rewritten by a tab on the
+   previous version, replaces that plan's body instead), then
+   the data set's single-plan key, then the global key. The global key goes to the stored data set choice
+   when that is a bundled data set, else to `dataSet` `null`. Their old keys are removed only after the
+   list that names the copies has been written; a failed list write drops the copies again and keeps every
+   old key, and the next start re-runs.
+3. `updatedAt`: each data set's former active plan is stamped now, its other migrated plans a millisecond
+   earlier, so activation reopens the former active plan. `lastPlanId` is the former active plan of the
+   data set the stored choice names (else of the first upload); on a re-run it is the newly adopted
+   single plan of that data set, else the stored one.
+4. Old `plan:<sourceId>/<planId>:corrupt` copies move to `plan:<planId>:corrupt` (of the plan's derived id
+   when it has one) unless one exists;
+   old `plan-index:*:corrupt` keys stay.
+
+An upload's old keys already carry its full source id, so its plans get `dataSet = custom:<file>#<fp>`
+directly; the IndexedDB entry is untouched. An unreadable plan list is quarantined and rebuilt from the
+`plan:<id>` keys (`dataSet` `null`, "Plan N" by id).
+
+**Activation.** Loading a data set (`activateDataSet`) merges the stored list into memory, gives plans of
+no data set to it, gives it an empty "Plan 1" at the end of the list when it has none, and opens: this
+tab's last plan in that data set, else `lastPlanId` if it belongs to the data set, else the data set's
+most recently edited plan. Opening writes `lastPlanId`.
+
+With several tabs open, every plan action first saves the open plan, then re-reads the stored list and
+merges it into the tab's before acting, and a `storage` event on the list key triggers the same merge: the
+stored list, order, names and times win (plans another tab created appear, plans it deleted disappear,
+plans of other data sets are merged too without touching this tab's view). Each tab keeps its own open
+plan; the stored `lastPlanId` is that of the last tab that opened one, and renaming or deleting another
+plan leaves it alone. A tab whose open plan was deleted elsewhere switches to the next (else previous)
+plan of its data set; edits are autosaved, and the autosave syncs first so it never recreates the deleted
+plan's key. The sync only runs while the data set is loaded and matches the tab's. Plans that storage
+refused to list (quota exceeded) stay in this tab's memory, across data set switches, until a later write
+succeeds, and are not treated as deleted elsewhere. Plans of no data set in the stored list (a list another
+tab rebuilt) are taken by this tab's data set when it merges them, and stored with the next write. An
+unreadable list is recovered at startup; a tab that finds it unreadable when it writes keeps a
+`<listKey>:corrupt` copy and adds the plans found under their keys (no data set) before writing. When
+the stored list has no plan of this tab's upload, another tab replaced the upload (`removeCustomPlans`
+rewrites the list without it and removes its plan keys), and this tab then stops writing. Limitations: a
+plan deleted here while storage refuses the list write reappears at the next sync; work in a memory-only
+plan is lost if the tab closes before a write succeeds; two tabs migrating at once copy the same stable
+bodies (harmless) but may each adopt a loose key, leaving a duplicate plan; a plan whose migration copy
+failed is missing from the list until the next start; a write by an old-version tab after the migration
+overwrites the plan of the same id at the next start (an old key that still exists was written later).
 
 Known limitations: the same plan open in two tabs is last write wins, and `storage` events on plan keys
 are not observed. A migrated old plan is copied as-is, without
@@ -591,7 +647,7 @@ saved with the plan and copied by duplicate and import.
 
 A block is one factory (one tab in the UI). The order of `AppState.blocks` is the tab order; the user can change it (drag a tab, or Move left / Move right). The solver solves each block as a
 single LP; blocks can receive items from one another through `inputConnections`.
-Plans are stored per data set (keyed by source id), so a block carries no game-data version.
+Each plan records its data set (`PlanEntry.dataSet`), so a block carries no game-data version.
 
 ```ts
 interface Block {

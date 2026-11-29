@@ -18,8 +18,10 @@ behind each feature so you can find it.
    data has loaded (see [Game data set](#game-data-set)). Until then the
    table shows "Load game data to begin", the summary strip is hidden and the block
    tabs are disabled, so no edit can land in the wrong plan.
-2. Starts auto-saving (`initAppStatePersistence`, `src/store/persistence.ts`) on
-   every change, and subscribes to the game data store so the data set's active plan
+2. Starts auto-saving (`initAppStatePersistence`, `src/store/persistence.ts`): it first
+   moves plans stored by older versions into the plan list (`migratePlanStorage`, see
+   [data-model.md](data-model.md#app-state-persisted)) and reads the list, then saves on
+   every change and subscribes to the game data store so the loaded data set's plan
    is swapped in when a data set finishes loading.
 3. Wires the solver (`wireSolver`, `src/store/solverStore.ts`): any change to the
    block store or the game data schedules a re-solve after a 150 ms debounce; only
@@ -123,9 +125,10 @@ and holds:
 Plan state lives in `plansStore.ts` (plan list and active plan) and the actions in
 `persistence.ts`.
 
-- **Default names.** A first visit starts with "Plan 1"; **New plan** adds an empty plan named
-  "Plan N" (N is the plan count plus one, increased until the name is unused). No name is asked
-  for. Names need not be unique.
+- **Default names.** A first visit to a data set starts with "Plan 1"; **New plan** adds an empty plan
+  named "Plan N" (N is the count of that data set's plans plus one, increased until the name is
+  unused; another data set's plans do not count). No name is asked for. Names need not be unique.
+  New plans go to the end of the stored list.
 - **Rename** opens a dialog with a "Plan name" field, pre-filled and selected; Enter or
   **Rename** saves, Escape or **Cancel** closes it, and **Rename** is disabled while the trimmed
   name is empty. Names are trimmed and cut to 60 characters. The same dialog component
@@ -138,10 +141,13 @@ Plan state lives in `plansStore.ts` (plan list and active plan) and the actions 
 - **Delete** asks "Delete plan "<name>"?" (the block count, that it cannot be undone and to
   export first; plus "An empty plan replaces it." for the only plan) with **Cancel** and
   **Delete plan**. Deleting the active plan activates the next one (else the previous one).
-  Deleting the only plan is allowed and leaves an empty "Plan 1".
+  Deleting a data set's only plan is allowed and leaves an empty "Plan 1" of that data set.
+  Plans of other data sets are never touched or counted.
 - Creating, duplicating and switching save the current plan first, so nothing is lost, and
-  clear the undo history. The active plan is remembered per data set and restored on the next
-  visit; each data set has its own list. See [Game data set](#game-data-set) for storage.
+  clear the undo history. Each plan records when its content last changed. On a visit the plan
+  the last tab opened is restored; when a data set is loaded in a running tab, that tab's last plan in
+  it is restored, else the last plan opened if it belongs to the data set, else its most recently
+  edited plan. See [Game data set](#game-data-set) for storage.
 - **Several tabs.** Plans created, renamed or deleted in another tab show up in the list without
   a reload; each tab keeps its own active plan, unless another tab deleted it, in which case the
   tab switches to the neighbouring plan. Editing the same plan in two tabs is last write wins.
@@ -703,10 +709,12 @@ checked, nothing is loaded and the table lists the bundled data sets, one full-w
 or "Error loading data" shows as the button's sub-line while loading or after a validation
 failure or an HTTP error on the bundle ("Could not load the game data (HTTP 404)"; the tooltip carries the error message).
 
-Each data set has its own list of plans (see [Plans](#plans)). When a data set finishes loading and
-differs from the previous one, its active plan replaces the one on screen (or an empty "Factory"
-block if it has none); switching back restores the earlier data set's active plan. The plans are
-identified by the loaded source id: the bundled data set's id for a bundled
+The menu lists the loaded data set's plans (see [Plans](#plans)). When a data set finishes loading and
+differs from the previous one, one of its plans replaces the one on screen (this tab's last plan in it,
+else the last plan opened if it belongs to it, else its most recently edited plan; an empty "Plan 1"
+is added when it has none); switching back restores the earlier data set's plan. Plans made before a
+data set was known join the first data set loaded. A plan belongs to the data set whose source id it
+records: the bundled data set's id for a bundled
 dataset, or `custom:<filename>#<fingerprint>` for an
 upload, where the fingerprint is a short hash of the data's `modSet`, so uploads
 with different names or different mod sets do not share a plan (two files with the
@@ -722,24 +730,20 @@ Legacy data-set id. A `kompetenz-seablock/` value stored in `localStorage` by
 older versions is normalised to `kompetenz-seablock` and rewritten on load; if the
 rewrite fails (quota full, storage blocked) the normalised id is still used.
 
-**Storage.** Each data set has an index key, `factorio-planner:plan-index:<sourceId>`, holding
-`{ activePlanId, plans: [{ id, name }] }`, and one key per plan,
-`factorio-planner:plan:<sourceId>/<planId>`, holding that plan's `AppState` (the autosave writes
-to the active one; switching tabs alone does not save). A stored plan that fails validation is not
-overwritten: its raw value is first copied to `<planKey>:corrupt`, and the plan starts empty (it stays in
-the list). An unreadable index is moved to `<indexKey>:corrupt` and rebuilt from the plan keys found
-(named "Plan 1", "Plan 2", …). Tabs share the index and merge each other's changes (see
-[data-model.md](data-model.md)).
+**Storage.** One list key, `factorio-planner:plans`, holds `{ lastPlanId, plans: [{ id, name, dataSet,
+updatedAt }] }` for every data set, and one key per plan, `factorio-planner:plan:<planId>`, holds that
+plan's `AppState` (the autosave writes to the open one and stamps its `updatedAt` when the content
+changed; switching tabs alone does not save). A stored plan that fails validation is not overwritten:
+its raw value is first copied to `<planKey>:corrupt`, and the plan starts empty (it stays in the list).
+An unreadable list is moved to `<listKey>:corrupt` and rebuilt from the plan keys found (named "Plan 1",
+"Plan 2", …, for no data set until one is loaded). Tabs share the list and merge each other's changes
+(see [data-model.md](data-model.md#app-state-persisted)).
 
-**Migration.** Older versions kept one plan per data set under
-`factorio-planner:app-state:<sourceId>`. When such a key exists at activation it is copied unchanged into
-a new plan key, added to the list (named "Plan N") and made active, and only then is the old key deleted.
-This also happens when an index already exists (an old tab of the previous version may still be writing
-the old key), so the old plan appears as an extra active plan. An unreadable old plan is quarantined by the
-normal load path. If the copy cannot be written, the old key stays and the plan is still shown. The oldest
-key, `factorio-planner:app-state` (before plans were per data set), is adopted the same way by the first
-data set that has neither an index nor an old key, then deleted. `:corrupt` values left by older versions
-are not touched.
+**Migration.** Older versions kept one index per data set and one key per plan, before that one plan
+per data set, before that one global plan. They are moved into the list at every start, keeping each
+plan's name and content, and the old keys are removed once the copies are safe. A plan whose copy cannot
+be written stays under its old key and is moved at a later start. See
+[data-model.md](data-model.md#app-state-persisted) for the steps.
 
 ---
 

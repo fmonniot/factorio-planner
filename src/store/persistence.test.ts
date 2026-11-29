@@ -23,31 +23,59 @@ import {
 } from './persistence'
 import { useBlockStore, makeEmptyBlock, makeEmptySubPlan, selectAppState } from './blockStore'
 import { parseAppState } from '../data/loader'
-import { usePlansStore } from './plansStore'
-import { legacyPlanStorageKey, planIndexKey, planKey } from './sourceId'
+import { usePlansStore, plansOfDataSet } from './plansStore'
+import { legacyPlanStorageKey, legacyPlanIndexKey, legacyPlanKey, planKey, PLAN_KEY_PREFIX, PLAN_LIST_KEY, GAME_DATA_SOURCE_KEY } from './sourceId'
 import { HEX_COLOR_RE } from '../data/blockColors'
 import { useGameDataStore } from './gameDataStore'
-import type { AppState, GameData, Block, GameRecipeNode, PlanIndex } from '../data/types'
+import type { AppState, GameData, Block, GameRecipeNode, PlanEntry, PlanIndex } from '../data/types'
 
-/** Parsed plan index stored for a data set; throws when there is none. */
-function readIndex(sourceId: string): PlanIndex {
-  return JSON.parse(store[planIndexKey(sourceId)]) as PlanIndex
+const T0 = '2026-01-01T00:00:00.000Z'
+
+/** The stored plan list; throws when there is none. */
+function storedList(): PlanIndex {
+  return JSON.parse(store[PLAN_LIST_KEY]) as PlanIndex
 }
 
-/** Storage key of the active plan of a data set. */
-function activePlanKey(sourceId: string): string {
-  return planKey(sourceId, readIndex(sourceId).activePlanId)
+/** The stored entries of one data set. */
+function plansOf(dataSet: string): PlanEntry[] {
+  return storedList().plans.filter(p => p.dataSet === dataSet)
 }
 
-const KEY = () => activePlanKey('nullius')
+/** Storage key of the plan this tab has open. */
+const KEY = () => planKey(usePlansStore.getState().activePlanId!)
+
+/** Storage key of the first stored plan of a data set. */
+const firstPlanKey = (dataSet: string) => planKey(plansOf(dataSet)[0].id)
 
 function loadedStatus(sourceId: string) {
   return { type: 'loaded' as const, gameData: {} as unknown as GameData, sourceId }
 }
 
-function storePlan(sourceId: string, name: string) {
-  const block = makeEmptyBlock(name)
-  localStorageMock.setItem(legacyPlanStorageKey(sourceId), JSON.stringify({ blocks: [block], activeBlockId: block.id }))
+function planBody(blockName: string): string {
+  const block = makeEmptyBlock(blockName)
+  return JSON.stringify({ blocks: [block], activeBlockId: block.id })
+}
+
+/** Adds a plan of a data set to the stored list (new layout) with its content, and makes it the stored lastPlanId. */
+function storePlan(dataSet: string, blockName: string, body: unknown = planBody(blockName)): string {
+  const list: PlanIndex = store[PLAN_LIST_KEY] ? storedList() : { lastPlanId: null, plans: [] }
+  const id = crypto.randomUUID()
+  list.plans.push({ id, name: nextPlanName(list.plans.filter(p => p.dataSet === dataSet)), dataSet, updatedAt: T0 })
+  list.lastPlanId = id
+  store[PLAN_LIST_KEY] = JSON.stringify(list)
+  store[planKey(id)] = typeof body === 'string' ? body : JSON.stringify(body)
+  return id
+}
+
+/** Seeds the old layout: a data set's plan index with the content of each plan (a null block name leaves the content out). */
+function seedLegacyIndex(sourceId: string, activeId: string, entries: [id: string, name: string, blockName: string | null][]): void {
+  store[legacyPlanIndexKey(sourceId)] = JSON.stringify({ activePlanId: activeId, plans: entries.map(([id, name]) => ({ id, name })) })
+  for (const [id, , blockName] of entries) if (blockName !== null) store[legacyPlanKey(sourceId, id)] = planBody(blockName)
+}
+
+/** Seeds the layout of a data set that held one plan. */
+function seedLegacySingle(sourceId: string, blockName: string): void {
+  store[legacyPlanStorageKey(sourceId)] = planBody(blockName)
 }
 
 // ---------------------------------------------------------------------------
@@ -84,7 +112,7 @@ beforeEach(() => {
     history: {},
   })
   useGameDataStore.setState({ status: { type: 'empty' } })
-  usePlansStore.setState({ sourceId: null, index: null })
+  usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null })
 })
 
 afterEach(() => {
@@ -103,9 +131,10 @@ describe('saveAppState', () => {
     const block = makeEmptyBlock('Iron Setup')
     useBlockStore.setState({ blocks: [block], activeBlockId: block.id, history: {} })
     saveAppState()
+    const key = KEY()
     unsub()
     expect(localStorageMock.setItem).toHaveBeenCalledWith(
-      KEY(),
+      key,
       expect.stringContaining('"Iron Setup"'),
     )
   })
@@ -134,9 +163,10 @@ describe('initAppStatePersistence', () => {
     const unsub = initAppStatePersistence()
     activateDataSet('nullius')
     useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
+    const key = KEY()
     unsub()
     expect(localStorageMock.setItem).toHaveBeenCalledWith(
-      KEY(),
+      key,
       expect.stringContaining('iron-plate'),
     )
   })
@@ -199,8 +229,8 @@ describe('switching data sets', () => {
     useGameDataStore.setState({ status: loadedStatus('nullius') })
     useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
     useGameDataStore.setState({ status: loadedStatus('seablock') })
-    expect(store[activePlanKey('nullius')]).toContain('iron-plate')
-    expect(store[activePlanKey('seablock')]).not.toContain('iron-plate')
+    expect(store[firstPlanKey('nullius')]).toContain('iron-plate')
+    expect(store[firstPlanKey('seablock')]).not.toContain('iron-plate')
     useGameDataStore.setState({ status: loadedStatus('nullius') })
     expect(useBlockStore.getState().blocks[0].products[0]?.itemId).toBe('iron-plate')
   })
@@ -214,7 +244,7 @@ describe('switching data sets', () => {
 
   it('loads a stored plan with block-level goals as products and saves it in the new shape', () => {
     const block = { ...makeEmptyBlock('Legacy'), products: undefined, goals: [{ id: 'g1', itemId: 'iron-plate', rate: 60 }] }
-    localStorageMock.setItem(legacyPlanStorageKey('nullius'), JSON.stringify({ blocks: [block], activeBlockId: block.id }))
+    storePlan('nullius', 'Legacy', { blocks: [block], activeBlockId: block.id })
     useGameDataStore.setState({ status: loadedStatus('nullius') })
     expect(useBlockStore.getState().blocks[0].products).toEqual([{ id: 'g1', itemId: 'iron-plate', extraRate: 60 }])
     useBlockStore.getState().toggleImportOff('benzene') // any change triggers a save
@@ -265,7 +295,7 @@ describe('switching data sets', () => {
       itemSourcing: { ore: 'connections-first', plate: 'byproducts-first', gear: 'byproducts-first' },
       noImportItems: ['plate', 'water'],
     }
-    localStorageMock.setItem(legacyPlanStorageKey('nullius'), JSON.stringify({ blocks: [block], activeBlockId: block.id }))
+    storePlan('nullius', 'Old', { blocks: [block], activeBlockId: block.id })
     useGameDataStore.setState({ status: loadedStatus('nullius') })
     const expected = {
       ore: { makeHere: 'after-blocks' },
@@ -291,7 +321,7 @@ describe('switching data sets', () => {
   })
 
   it('starts empty when the stored plan is unreadable', () => {
-    localStorageMock.setItem(legacyPlanStorageKey('seablock'), 'not json')
+    storePlan('seablock', 'Broken', 'not json')
     useGameDataStore.setState({ status: loadedStatus('nullius') })
     useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
     useGameDataStore.setState({ status: loadedStatus('seablock') })
@@ -300,14 +330,14 @@ describe('switching data sets', () => {
 
   it('keeps an unreadable stored plan under :corrupt instead of overwriting it', () => {
     useGameDataStore.setState({ status: loadedStatus('seablock') })
-    const key = activePlanKey('seablock')
+    const key = KEY()
     unsub()
     localStorageMock.setItem(key, 'not json')
     unsub = initAppStatePersistence()
     useGameDataStore.setState({ status: loadedStatus('nullius') })
     useGameDataStore.setState({ status: loadedStatus('seablock') })
     expect(store[key + ':corrupt'], 'raw value is recoverable').toBe('not json')
-    expect(readIndex('seablock').plans, 'the plan stays in the list').toHaveLength(1)
+    expect(plansOf('seablock'), 'the plan stays in the list').toHaveLength(1)
     useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
     expect(store[key + ':corrupt']).toBe('not json')
     expect(store[key]).toContain('iron-plate')
@@ -325,6 +355,24 @@ describe('autosave while game data loads', () => {
     unsub()
   })
 })
+
+
+/** Stand in for a new tab: clean up this one, empty the stores and start again. Returns the new cleanup. */
+function restart(cleanup: () => void): () => void {
+  cleanup()
+  usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null })
+  useGameDataStore.setState({ status: { type: 'empty' } })
+  return initAppStatePersistence()
+}
+
+/** Make `setItem` throw for the keys `refuses` names (quota exceeded) until the returned function is called. */
+function refuseWrites(refuses: (key: string) => boolean): () => void {
+  localStorageMock.setItem.mockImplementation((key: string, value: string) => {
+    if (refuses(key)) throw new DOMException('full', 'QuotaExceededError')
+    store[key] = value
+  })
+  return () => localStorageMock.setItem.mockImplementation((key: string, value: string) => { store[key] = value })
+}
 
 describe('research horizon', () => {
   let unsub: () => void
@@ -366,14 +414,14 @@ describe('research horizon', () => {
 
   it('restores a stored horizon on activation', () => {
     const block = makeEmptyBlock('Stored')
-    localStorageMock.setItem(legacyPlanStorageKey('nullius'), JSON.stringify({ blocks: [block], activeBlockId: block.id, horizonTechnologyIds: ['y'] }))
+    storePlan('nullius', 'Stored', { blocks: [block], activeBlockId: block.id, horizonTechnologyIds: ['y'] })
     activateDataSet('nullius')
     expect(useBlockStore.getState().horizonTechnologyIds).toEqual(['y'])
   })
 
   it('resets the horizon when the stored plan is corrupt', () => {
     useBlockStore.getState().setHorizonTechnologyIds(['z'])
-    localStorageMock.setItem(legacyPlanStorageKey('nullius'), 'not json')
+    storePlan('nullius', 'Broken', 'not json')
     activateDataSet('nullius')
     expect(useBlockStore.getState().horizonTechnologyIds).toEqual([])
   })
@@ -384,18 +432,18 @@ describe('custom plans', () => {
   beforeEach(() => { unsub = initAppStatePersistence() })
   afterEach(() => { unsub() })
 
-  /** Stores a plan list (index, one plan, an old-shape plan and a corrupt copy) for a data set. */
-  function storeAllKeys(sourceId: string) {
-    localStorageMock.setItem(planIndexKey(sourceId), JSON.stringify({ activePlanId: 'p', plans: [{ id: 'p', name: 'Plan 1' }] }))
-    localStorageMock.setItem(planKey(sourceId, 'p'), '{}')
-    localStorageMock.setItem(planKey(sourceId, 'p') + ':corrupt', 'x')
+  /** Stores the keys of the old layout (index, one plan, an old-shape plan and a corrupt copy) for a data set. */
+  function storeOldKeys(sourceId: string) {
+    localStorageMock.setItem(legacyPlanIndexKey(sourceId), JSON.stringify({ activePlanId: 'p', plans: [{ id: 'p', name: 'Plan 1' }] }))
+    localStorageMock.setItem(legacyPlanKey(sourceId, 'p'), '{}')
+    localStorageMock.setItem(legacyPlanKey(sourceId, 'p') + ':corrupt', 'x')
     localStorageMock.setItem(legacyPlanStorageKey(sourceId), '{}')
   }
 
-  it('removeCustomPlans drops custom plans but keeps bundled ones and the kept upload', () => {
-    storeAllKeys('nullius')
-    storeAllKeys('custom:a.json#1')
-    storeAllKeys('custom:b.json#2')
+  it('removeCustomPlans drops old-layout custom keys but keeps bundled ones and the kept upload', () => {
+    storeOldKeys('nullius')
+    storeOldKeys('custom:a.json#1')
+    storeOldKeys('custom:b.json#2')
     const bKeys = Object.keys(store).filter(k => k.includes('custom:b.json#2')).sort()
     removeCustomPlans('custom:b.json#2')
     expect(Object.keys(store).filter(k => k.includes('custom:a.json#1'))).toEqual([])
@@ -406,173 +454,389 @@ describe('custom plans', () => {
     expect(Object.keys(store).filter(k => k.includes('nullius'))).toHaveLength(4)
   })
 
-  it('drops an upload whose file name merely starts like the kept one', () => {
-    storeAllKeys('custom:a.json#1')
-    storeAllKeys('custom:a.json#12')
+  it('removeCustomPlans removes the uploads\' entries and their plan keys but keeps bundled plans and the kept upload (T5)', () => {
+    const n = storePlan('nullius', 'N')
+    const a = storePlan('custom:a.json#1', 'A')
+    store[planKey(a) + ':corrupt'] = 'x'
+    const b = storePlan('custom:b.json#2', 'B')
+    const b12 = storePlan('custom:b.json#12', 'B12')
+    removeCustomPlans('custom:b.json#2')
+    expect(storedList().plans.map(p => p.id)).toEqual([n, b])
+    expect(store[planKey(a)]).toBeUndefined()
+    expect(store[planKey(a) + ':corrupt']).toBeUndefined()
+    expect(store[planKey(b12)], 'an upload whose name only starts like the kept one').toBeUndefined()
+    expect(store[planKey(b)]).toBeDefined()
+    expect(store[planKey(n)]).toBeDefined()
+    expect(storedList().lastPlanId, 'pointed at a removed plan').toBeNull()
+    removeCustomPlans()
+    expect(storedList().plans.map(p => p.id)).toEqual([n])
+    expect(store[planKey(b)]).toBeUndefined()
+  })
+
+  it('removeCustomPlans keeps a lastPlanId that is still listed', () => {
+    storePlan('custom:a.json#1', 'A')
+    const n = storePlan('nullius', 'N')
+    removeCustomPlans()
+    expect(storedList().lastPlanId).toBe(n)
+  })
+
+  it('removeCustomPlans leaves an unreadable or missing list alone', () => {
+    removeCustomPlans()
+    expect(store[PLAN_LIST_KEY]).toBeUndefined()
+    store[PLAN_LIST_KEY] = 'not json'
+    removeCustomPlans()
+    expect(store[PLAN_LIST_KEY]).toBe('not json')
+    expect(store[PLAN_LIST_KEY + ':corrupt']).toBeUndefined()
+  })
+
+  it('drops an old-layout upload whose file name merely starts like the kept one', () => {
+    storeOldKeys('custom:a.json#1')
+    storeOldKeys('custom:a.json#12')
     removeCustomPlans('custom:a.json#1')
     expect(Object.keys(store).some(k => k.includes('custom:a.json#12'))).toBe(false)
     expect(Object.keys(store).some(k => k.includes('custom:a.json#1'))).toBe(true)
   })
 
   it('activating a new upload drops the plans of the replaced one', () => {
-    storeAllKeys('custom:a.json#1')
+    const a = storePlan('custom:a.json#1', 'A')
+    storeOldKeys('custom:a.json#1')
     useGameDataStore.setState({ status: loadedStatus('custom:b.json#2') })
     expect(Object.keys(store).some(k => k.includes('custom:a.json#1'))).toBe(false)
-    expect(store[planIndexKey('custom:b.json#2')]).toBeDefined()
+    expect(store[planKey(a)]).toBeUndefined()
+    expect(storedList().plans.map(p => p.dataSet)).toEqual(['custom:b.json#2'])
   })
 })
 
-describe('migration of single-plan storage', () => {
+describe('migration of older layouts', () => {
   let unsub: () => void
   beforeEach(() => { unsub = initAppStatePersistence() })
   afterEach(() => { unsub() })
 
-  it('moves a data set\'s old plan into the list as the active "Plan 1"', () => {
-    storePlan('nullius', 'Old plan')
-    const legacy = store[legacyPlanStorageKey('nullius')]
+  const SEA = 'kompetenz-seablock'
+  const UPLOAD = 'custom:x.json#0000000a'
+  const pairs = () => storedList().plans.map(p => [p.id, p.dataSet])
+  const oldKeys = () => Object.keys(store).filter(k => !k.endsWith(':corrupt') && (k.startsWith('factorio-planner:plan-index:') || k.startsWith('factorio-planner:app-state') || (k.startsWith(PLAN_KEY_PREFIX) && k.slice(PLAN_KEY_PREFIX.length).includes('/'))))
+  const seedAllLayouts = () => {
+    seedLegacyIndex(SEA, 's1', [['s1', 'Sea one', 'sea body']])
+    seedLegacyIndex('nullius', 'n2', [['n1', 'N one', 'n1 body'], ['n2', 'N two', 'n2 body']])
+    seedLegacyIndex(UPLOAD, 'c1', [['c1', 'C one', 'c1 body']])
+  }
+
+  it('M1: moves every data set\'s plans into one list, keeps names and contents, removes the old keys', () => {
+    seedAllLayouts()
+    store[GAME_DATA_SOURCE_KEY] = 'nullius'
+    const raws = { n1: store[legacyPlanKey('nullius', 'n1')], n2: store[legacyPlanKey('nullius', 'n2')], s1: store[legacyPlanKey(SEA, 's1')], c1: store[legacyPlanKey(UPLOAD, 'c1')] }
+    unsub = restart(unsub)
+    expect(pairs()).toEqual([['n1', 'nullius'], ['n2', 'nullius'], ['s1', SEA], ['c1', UPLOAD]])
+    expect(storedList().plans.map(p => p.name)).toEqual(['N one', 'N two', 'Sea one', 'C one'])
+    expect(storedList().lastPlanId).toBe('n2')
+    for (const [id, raw] of Object.entries(raws)) expect(store[planKey(id)], id).toBe(raw)
+    expect(oldKeys()).toEqual([])
+    const [n1, n2] = storedList().plans
+    expect(n2.updatedAt > n1.updatedAt).toBe(true)
+  })
+
+  it('M2: with no stored game data source, the first upload\'s active plan is last opened', () => {
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N', 'n']])
+    seedLegacyIndex(UPLOAD, 'c2', [['c1', 'C1', 'c1'], ['c2', 'C2', 'c2']])
+    unsub = restart(unsub)
+    expect(storedList().lastPlanId).toBe('c2')
+  })
+
+  it('M3: with a source that has no plans, no plan is last opened, and the old active plan reopens through updatedAt', () => {
+    seedLegacyIndex('nullius', 'n2', [['n1', 'N1', 'n1'], ['n2', 'N2', 'n2']])
+    store[GAME_DATA_SOURCE_KEY] = SEA
+    unsub = restart(unsub)
+    expect(storedList().lastPlanId).toBeNull()
     useGameDataStore.setState({ status: loadedStatus('nullius') })
-    const index = readIndex('nullius')
-    expect(index.plans).toHaveLength(1)
-    expect(index.plans[0].name).toBe('Plan 1')
-    expect(index.activePlanId).toBe(index.plans[0].id)
-    expect(useBlockStore.getState().blocks[0].name).toBe('Old plan')
+    expect(usePlansStore.getState().activePlanId).toBe('n2')
+  })
+
+  it('M4: a single-plan key becomes "Plan 1", or the next plan of a data set that has an index', () => {
+    seedLegacySingle('nullius', 'Single')
+    const raw = store[legacyPlanStorageKey('nullius')]
+    unsub = restart(unsub)
+    expect(storedList().plans.map(p => [p.name, p.dataSet])).toEqual([['Plan 1', 'nullius']])
+    expect(store[planKey(storedList().plans[0].id)]).toBe(raw)
     expect(store[legacyPlanStorageKey('nullius')]).toBeUndefined()
-    // The autosave may re-serialize the plan, so compare content rather than text.
-    expect(JSON.parse(store[KEY()]).blocks).toEqual(JSON.parse(legacy).blocks)
+
+    localStorageMock.clear()
+    store[GAME_DATA_SOURCE_KEY] = 'nullius'
+    seedLegacyIndex('nullius', 'n1', [['n1', 'Alpha', 'a']])
+    seedLegacySingle('nullius', 'Single')
+    unsub = restart(unsub)
+    expect(storedList().plans.map(p => p.name)).toEqual(['Alpha', 'Plan 2'])
+    expect(storedList().lastPlanId).toBe(storedList().plans[1].id)
   })
 
-  it('does not list a plan whose copy could not be written, on any reload', () => {
-    storePlan('nullius', 'Old plan')
-    const legacy = store[legacyPlanStorageKey('nullius')]
-    localStorageMock.setItem.mockImplementation((key: string, value: string) => {
-      if (key.startsWith('factorio-planner:plan:')) throw new Error('QuotaExceededError')
-      store[key] = value
-    })
-    try {
-      for (let i = 0; i < 2; i++) {
-        useGameDataStore.setState({ status: { type: 'empty' } })
-        usePlansStore.setState({ sourceId: null, index: null })
-        useGameDataStore.setState({ status: loadedStatus('nullius') })
-        expect(useBlockStore.getState().blocks[0].name).toBe('Old plan')
-      }
-    } finally {
-      localStorageMock.setItem.mockImplementation((key: string, value: string) => { store[key] = value })
-    }
-    expect(store[planIndexKey('nullius')]).toBeUndefined()
-    expect(store[legacyPlanStorageKey('nullius')]).toBe(legacy)
-  })
-
-  it('keeps an unreadable old plan under :corrupt of its new key', () => {
-    localStorageMock.setItem(legacyPlanStorageKey('nullius'), 'not json')
+  it('M4: adopts an old plan that appears after a first migration as the next plan and the last opened one', () => {
+    store[GAME_DATA_SOURCE_KEY] = 'nullius'
+    unsub = restart(unsub)
     useGameDataStore.setState({ status: loadedStatus('nullius') })
-    expect(store[legacyPlanStorageKey('nullius')]).toBeUndefined()
-    expect(store[KEY() + ':corrupt']).toBe('not json')
-    expect(useBlockStore.getState().blocks).toHaveLength(1)
-    expect(useBlockStore.getState().blocks[0].name).toBe('Factory')
-  })
-
-  it('adopts an old plan that appears while an index exists as an extra active plan', () => {
+    unsub = restart(unsub)
+    seedLegacySingle('nullius', 'Re-seeded')
+    unsub = restart(unsub)
+    expect(storedList().plans.map(p => p.name)).toEqual(['Plan 1', 'Plan 2'])
+    expect(storedList().lastPlanId).toBe(storedList().plans[1].id)
     useGameDataStore.setState({ status: loadedStatus('nullius') })
-    const first = readIndex('nullius').activePlanId
-    const firstContent = store[planKey('nullius', first)]
-    unsub()
-    usePlansStore.setState({ sourceId: null, index: null })
-    storePlan('nullius', 'Re-seeded')
-    unsub = initAppStatePersistence()
-    const index = readIndex('nullius')
-    expect(index.plans.map(p => p.name)).toEqual(['Plan 1', 'Plan 2'])
-    expect(index.activePlanId).toBe(index.plans[1].id)
     expect(useBlockStore.getState().blocks[0].name).toBe('Re-seeded')
-    expect(store[planKey('nullius', first)]).toBe(firstContent)
     expect(store[legacyPlanStorageKey('nullius')]).toBeUndefined()
   })
 
-  it('adopts the global key only with neither an index nor an old key, then deletes it', () => {
-    const block = makeEmptyBlock('Global plan')
-    localStorageMock.setItem(LEGACY_APP_STATE_STORAGE_KEY, JSON.stringify({ blocks: [block], activeBlockId: block.id }))
-    useGameDataStore.setState({ status: loadedStatus('nullius') })
-    expect(useBlockStore.getState().blocks[0].name).toBe('Global plan')
+  it('M5: the global key becomes a plan of the stored source and is removed; without a source it belongs to no data set until one loads', () => {
+    store[LEGACY_APP_STATE_STORAGE_KEY] = planBody('Global plan')
+    store[GAME_DATA_SOURCE_KEY] = 'nullius'
+    unsub = restart(unsub)
+    expect(pairs().map(p => p[1])).toEqual(['nullius'])
     expect(store[LEGACY_APP_STATE_STORAGE_KEY]).toBeUndefined()
-    expect(readIndex('nullius').plans).toHaveLength(1)
+    expect(storedList().lastPlanId).toBe(storedList().plans[0].id)
+
+    localStorageMock.clear()
+    store[LEGACY_APP_STATE_STORAGE_KEY] = planBody('Global plan')
+    unsub = restart(unsub)
+    expect(pairs().map(p => p[1])).toEqual([null])
+    useGameDataStore.setState({ status: loadedStatus(SEA) })
+    expect(storedList().plans.map(p => p.dataSet)).toEqual([SEA])
+    expect(usePlansStore.getState().activePlanId).toBe(storedList().plans[0].id)
+    expect(useBlockStore.getState().blocks[0].name).toBe('Global plan')
+    expect(storedList().lastPlanId).toBe(storedList().plans[0].id)
   })
 
-  it('leaves the global key alone when the data set already has an index', () => {
-    useGameDataStore.setState({ status: loadedStatus('nullius') })
-    useGameDataStore.setState({ status: loadedStatus('seablock') })
-    localStorageMock.setItem(LEGACY_APP_STATE_STORAGE_KEY, JSON.stringify({ blocks: [makeEmptyBlock('Global')], activeBlockId: 'x' }))
-    useGameDataStore.setState({ status: loadedStatus('nullius') })
-    expect(store[LEGACY_APP_STATE_STORAGE_KEY]).toBeDefined()
-    expect(readIndex('nullius').plans).toHaveLength(1)
-  })
-
-  it('does not adopt the global key for a data set with an old key', () => {
-    storePlan('nullius', 'Own plan')
-    localStorageMock.setItem(LEGACY_APP_STATE_STORAGE_KEY, JSON.stringify({ blocks: [makeEmptyBlock('Global')], activeBlockId: 'x' }))
+  it('M5: the global key is adopted next to a data set\'s own plans, which stay the ones reopened', () => {
+    store[GAME_DATA_SOURCE_KEY] = 'nullius'
+    seedLegacySingle('nullius', 'Own plan')
+    store[LEGACY_APP_STATE_STORAGE_KEY] = planBody('Global')
+    unsub = restart(unsub)
+    expect(storedList().plans.map(p => p.name)).toEqual(['Plan 1', 'Plan 2'])
     useGameDataStore.setState({ status: loadedStatus('nullius') })
     expect(useBlockStore.getState().blocks[0].name).toBe('Own plan')
-    expect(store[LEGACY_APP_STATE_STORAGE_KEY]).toBeDefined()
   })
 
-  it('keeps the old key when it cannot be copied, and still shows the plan', () => {
-    storePlan('nullius', 'Old plan')
-    const realSet = localStorageMock.setItem.getMockImplementation()!
-    localStorageMock.setItem.mockImplementation((key: string, value: string) => {
-      if (key.startsWith('factorio-planner:plan')) throw new Error('QuotaExceededError')
-      realSet(key, value)
-    })
-    try {
-      useGameDataStore.setState({ status: loadedStatus('nullius') })
-      expect(store[legacyPlanStorageKey('nullius')]).toBeDefined()
-      expect(useBlockStore.getState().blocks[0].name).toBe('Old plan')
-    } finally {
-      localStorageMock.setItem.mockImplementation(realSet)
-    }
+  it('M6: runs at every start and the second run changes nothing', () => {
+    seedAllLayouts()
+    unsub = restart(unsub)
+    const first = store[PLAN_LIST_KEY]
+    vi.clearAllMocks()
+    unsub = restart(unsub)
+    expect(localStorageMock.setItem.mock.calls.filter(([k]) => k === PLAN_LIST_KEY)).toEqual([])
+    expect(store[PLAN_LIST_KEY]).toBe(first)
   })
 
-  it('starts a first visit with one empty "Plan 1" and writes the index', () => {
+  it('M7: a crash after the copy lists the plan, and one after the list write leaves no duplicate', () => {
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N one', null]])
+    const body = planBody('copied')
+    store[planKey('n1')] = body
+    unsub = restart(unsub)
+    expect(pairs()).toEqual([['n1', 'nullius']])
+    expect(store[planKey('n1')]).toBe(body)
+
+    localStorageMock.clear()
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: 'n1', plans: [{ id: 'n1', name: 'N one', dataSet: 'nullius', updatedAt: T0 }] })
+    store[planKey('n1')] = planBody('old copy')
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N one', 'newer']])
+    const newer = store[legacyPlanKey('nullius', 'n1')]
+    unsub = restart(unsub)
+    expect(pairs()).toEqual([['n1', 'nullius']])
+    expect(store[planKey('n1')]).toBe(newer)
+    expect(oldKeys()).toEqual([])
+  })
+
+  it('M8: a plan whose copy fails stays under its old key, is not listed, and is moved at a later start', () => {
+    store[GAME_DATA_SOURCE_KEY] = 'nullius'
+    seedLegacyIndex('nullius', 'n2', [['n1', 'N1', 'n1 body'], ['n2', 'N2', 'n2 body']])
+    const n2 = store[legacyPlanKey('nullius', 'n2')]
+    const allow = refuseWrites(k => k === planKey('n2'))
+    unsub = restart(unsub)
+    expect(pairs()).toEqual([['n1', 'nullius']])
+    expect(storedList().lastPlanId).toBe('n1')
+    expect(store[legacyPlanIndexKey('nullius')]).toBeDefined()
+    expect(store[legacyPlanKey('nullius', 'n2')]).toBe(n2)
+    expect(store[legacyPlanKey('nullius', 'n1')]).toBeUndefined()
+    allow()
+    unsub = restart(unsub)
+    expect(pairs()).toEqual([['n1', 'nullius'], ['n2', 'nullius']])
+    expect(store[legacyPlanIndexKey('nullius')]).toBeUndefined()
+    expect(store[planKey('n2')]).toBe(n2)
+    expect(storedList().lastPlanId).toBe('n1')
+  })
+
+  it('M9: a quota error on the list write keeps every old key and lists each plan once after a retry', () => {
+    store[GAME_DATA_SOURCE_KEY] = 'nullius'
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N1', 'n1 body']])
+    seedLegacySingle(SEA, 'Sea single')
+    const n1 = store[legacyPlanKey('nullius', 'n1')]
+    const allow = refuseWrites(k => k === PLAN_LIST_KEY)
+    unsub = restart(unsub)
+    expect(store[planKey('n1')]).toBe(n1)
+    expect(store[legacyPlanIndexKey('nullius')]).toBeDefined()
+    expect(store[legacyPlanStorageKey(SEA)]).toBeDefined()
+    expect(Object.keys(store).filter(k => k.startsWith(PLAN_KEY_PREFIX))).toEqual([planKey('n1')])
+    expect(usePlansStore.getState().plans.map(p => p.id)).toEqual(['n1'])
     useGameDataStore.setState({ status: loadedStatus('nullius') })
-    expect(readIndex('nullius').plans.map(p => p.name)).toEqual(['Plan 1'])
-    expect(useBlockStore.getState().blocks).toHaveLength(1)
+    expect(usePlansStore.getState().activePlanId).toBe('n1')
+    allow()
+    unsub = restart(unsub)
+    expect(storedList().plans.map(p => [p.dataSet])).toEqual([['nullius'], [SEA]])
+    expect(new Set(storedList().plans.map(p => p.id)).size).toBe(2)
+    expect(oldKeys()).toEqual([])
+  })
+
+  it('M10: an unreadable old index is quarantined and its plans become "Plan N" in id order', () => {
+    store[legacyPlanIndexKey('nullius')] = 'not json'
+    store[legacyPlanKey('nullius', 'b')] = planBody('B')
+    store[legacyPlanKey('nullius', 'a')] = planBody('A')
+    unsub = restart(unsub)
+    expect(store[legacyPlanIndexKey('nullius') + ':corrupt']).toBe('not json')
+    expect(storedList().plans.map(p => [p.name, p.dataSet])).toEqual([['Plan 1', 'nullius'], ['Plan 2', 'nullius']])
+    const [plan1, plan2] = storedList().plans
+    expect(JSON.parse(store[planKey(plan1.id)]).blocks[0].name, 'old id a is Plan 1').toBe('A')
+    expect(JSON.parse(store[planKey(plan2.id)]).blocks[0].name, 'old id b is Plan 2').toBe('B')
+    useGameDataStore.setState({ status: loadedStatus('nullius') })
+    expect(oldKeys()).toEqual([])
+  })
+
+  it('M11: an old :corrupt copy of a plan follows it unless the new one already has one', () => {
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N', 'n']])
+    store[legacyPlanKey('nullius', 'n1') + ':corrupt'] = 'bad'
+    store[legacyPlanIndexKey('nullius') + ':corrupt'] = 'keep me'
+    unsub = restart(unsub)
+    expect(store[planKey('n1') + ':corrupt']).toBe('bad')
+    expect(store[legacyPlanKey('nullius', 'n1') + ':corrupt']).toBeUndefined()
+    expect(store[legacyPlanIndexKey('nullius') + ':corrupt']).toBe('keep me')
+
+    store[legacyPlanKey('nullius', 'n1') + ':corrupt'] = 'older'
+    unsub = restart(unsub)
+    expect(store[planKey('n1') + ':corrupt']).toBe('bad')
+    expect(store[legacyPlanKey('nullius', 'n1') + ':corrupt']).toBe('older')
+  })
+
+  it('M12: an unreadable old plan is copied as it is and quarantined when loaded', () => {
+    store[GAME_DATA_SOURCE_KEY] = 'nullius'
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N', null]])
+    store[legacyPlanKey('nullius', 'n1')] = 'not json'
+    unsub = restart(unsub)
+    expect(store[planKey('n1')]).toBe('not json')
+    useGameDataStore.setState({ status: loadedStatus('nullius') })
+    expect(store[planKey('n1') + ':corrupt']).toBe('not json')
+    expect(pairs()).toEqual([['n1', 'nullius']])
+    expect(useBlockStore.getState().blocks[0].name).toBe('Factory')
+  })
+
+  it('M13: a plan id used by two data sets gets a fresh id in the second', () => {
+    seedLegacyIndex('nullius', 'p', [['p', 'In nullius', 'nullius body']])
+    seedLegacyIndex(UPLOAD, 'p', [['p', 'In upload', 'upload body']])
+    const raws = [store[legacyPlanKey('nullius', 'p')], store[legacyPlanKey(UPLOAD, 'p')]]
+    unsub = restart(unsub)
+    const plans = storedList().plans
+    expect(plans.map(p => [p.name, p.dataSet])).toEqual([['In nullius', 'nullius'], ['In upload', UPLOAD]])
+    expect(plans[0].id).toBe('p')
+    expect(plans[1].id).not.toBe('p')
+    expect(store[planKey('p')]).toBe(raws[0])
+    expect(store[planKey(plans[1].id)]).toBe(raws[1])
+  })
+
+  it('M14: a plan body no index lists is added after the indexed plans, named "Plan N"', () => {
+    seedLegacyIndex('nullius', 'n1', [['n1', 'Alpha', 'a']])
+    store[legacyPlanKey('nullius', 'z')] = planBody('orphan')
+    unsub = restart(unsub)
+    expect(storedList().plans.map(p => p.name)).toEqual(['Alpha', 'Plan 2'])
+    expect(store[legacyPlanKey('nullius', 'z')]).toBeUndefined()
+  })
+
+  it('M15: a listed plan without a body is listed on a first run, but a plan deleted since is not brought back', () => {
+    seedLegacyIndex('nullius', 'n1', [['n1', 'Empty', null]])
+    unsub = restart(unsub)
+    expect(pairs()).toEqual([['n1', 'nullius']])
+
+    localStorageMock.clear()
+    store[GAME_DATA_SOURCE_KEY] = 'nullius'
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N1', 'n1 body'], ['n2', 'N2', 'n2 body']])
+    const allow = refuseWrites(k => k === planKey('n2'))
+    unsub = restart(unsub)
+    allow()
+    useGameDataStore.setState({ status: loadedStatus('nullius') })
+    expect(deletePlan('n1')).toEqual({ type: 'ok' })
+    unsub = restart(unsub)
+    expect(storedList().plans.map(p => p.id)).not.toContain('n1')
+    expect(storedList().plans.some(p => p.id === 'n2')).toBe(true)
+  })
+
+  it('M16: an old index re-seeded by a tab still on the previous version is merged at the next start', () => {
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N', 'old']])
+    unsub = restart(unsub)
+    const list = store[PLAN_LIST_KEY]
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N', 'newer']])
+    const newer = store[legacyPlanKey('nullius', 'n1')]
+    unsub = restart(unsub)
+    expect(store[planKey('n1')]).toBe(newer)
+    expect(store[PLAN_LIST_KEY]).toBe(list)
+    expect(oldKeys()).toEqual([])
+  })
+
+  it('M17: a source id with a trailing slash still picks Seablock', () => {
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N', 'n']])
+    seedLegacyIndex(SEA + '/', 's1', [['s1', 'S', 's']])
+    store[GAME_DATA_SOURCE_KEY] = SEA + '/'
+    unsub = restart(unsub)
+    expect(storedList().lastPlanId).toBe('s1')
+    expect(pairs()).toEqual([['n1', 'nullius'], ['s1', SEA]])
+  })
+
+  it('M18: an unreadable plan list is quarantined and rebuilt from the plan keys; the next data set adopts them', () => {
+    store[PLAN_LIST_KEY] = 'nope'
+    store[planKey('b')] = planBody('B')
+    store[planKey('a')] = planBody('A')
+    unsub = restart(unsub)
+    expect(store[PLAN_LIST_KEY + ':corrupt']).toBe('nope')
+    expect(storedList().plans.map(p => [p.id, p.name, p.dataSet])).toEqual([['a', 'Plan 1', null], ['b', 'Plan 2', null]])
+    useGameDataStore.setState({ status: loadedStatus('nullius') })
+    expect(storedList().plans.map(p => p.dataSet)).toEqual(['nullius', 'nullius'])
+  })
+
+  it('M19: a first visit writes nothing at startup', () => {
+    vi.clearAllMocks()
+    unsub = restart(unsub)
+    expect(localStorageMock.setItem).not.toHaveBeenCalled()
+    expect(usePlansStore.getState().plans).toEqual([])
+  })
+
+  it('shows the plan of a migrated data set when it loads, and a first visit starts with one empty "Plan 1"', () => {
+    seedLegacySingle('nullius', 'Old plan')
+    unsub = restart(unsub)
+    useGameDataStore.setState({ status: loadedStatus('nullius') })
+    expect(useBlockStore.getState().blocks[0].name).toBe('Old plan')
+
+    localStorageMock.clear()
+    unsub = restart(unsub)
+    useGameDataStore.setState({ status: loadedStatus(SEA) })
+    expect(plansOf(SEA).map(p => p.name)).toEqual(['Plan 1'])
     expect(useBlockStore.getState().blocks[0].name).toBe('Factory')
   })
 })
 
-describe('plan index', () => {
+describe('plan list', () => {
   let unsub: () => void
   beforeEach(() => { unsub = initAppStatePersistence() })
   afterEach(() => { unsub() })
 
-  it('quarantines an unreadable index and recovers the plans from their keys', () => {
+  it('falls back to the first plan of the data set when the last plan id is unknown', () => {
+    store[PLAN_LIST_KEY] = JSON.stringify({
+      lastPlanId: 'gone',
+      plans: [{ id: 'a', name: 'A', dataSet: 'nullius', updatedAt: T0 }, { id: 'b', name: 'B', dataSet: 'nullius', updatedAt: T0 }],
+    })
     useGameDataStore.setState({ status: loadedStatus('nullius') })
-    createPlan()
-    unsub()
-    usePlansStore.setState({ sourceId: null, index: null })
-    useGameDataStore.setState({ status: { type: 'empty' } })
-    localStorageMock.setItem(planIndexKey('nullius'), 'not json')
-    unsub = initAppStatePersistence()
-    useGameDataStore.setState({ status: loadedStatus('nullius') })
-    expect(store[planIndexKey('nullius') + ':corrupt']).toBe('not json')
-    expect(readIndex('nullius').plans.map(p => p.name)).toEqual(['Plan 1', 'Plan 2'])
+    expect(usePlansStore.getState().activePlanId).toBe('a')
   })
 
-  it('falls back to the first plan when the active id is unknown', () => {
-    localStorageMock.setItem(planIndexKey('nullius'), JSON.stringify({
-      activePlanId: 'gone', plans: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
-    }))
-    useGameDataStore.setState({ status: loadedStatus('nullius') })
-    expect(usePlansStore.getState().index?.activePlanId).toBe('a')
-  })
-
-  it('remembers the active plan across a restart', () => {
+  it('remembers the open plan across a restart', () => {
     useGameDataStore.setState({ status: loadedStatus('nullius') })
     createPlan()
-    renamePlan(readIndex('nullius').activePlanId, 'Second')
+    renamePlan(usePlansStore.getState().activePlanId!, 'Second')
     useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
-    unsub()
-    usePlansStore.setState({ sourceId: null, index: null })
-    unsub = initAppStatePersistence()
-    const entry = usePlansStore.getState().index!
-    expect(entry.plans.find(p => p.id === entry.activePlanId)?.name).toBe('Second')
+    unsub = restart(unsub)
+    useGameDataStore.setState({ status: loadedStatus('nullius') })
+    const { plans, activePlanId } = usePlansStore.getState()
+    expect(plans.find(p => p.id === activePlanId)?.name).toBe('Second')
     expect(useBlockStore.getState().blocks[0].products).toHaveLength(1)
   })
 })
@@ -585,9 +849,10 @@ describe('plan actions', () => {
   })
   afterEach(() => { unsub() })
 
-  const index = () => usePlansStore.getState().index!
-  const names = () => index().plans.map(p => p.name)
-  const activeName = () => index().plans.find(p => p.id === index().activePlanId)!.name
+  const plans = () => usePlansStore.getState().plans
+  const activeId = () => usePlansStore.getState().activePlanId!
+  const names = () => plansOfDataSet(plans(), 'nullius').map(p => p.name)
+  const activeName = () => plans().find(p => p.id === activeId())!.name
 
   it('createPlan saves the current plan, then starts an empty "Plan 2"', () => {
     const firstKey = KEY()
@@ -614,28 +879,28 @@ describe('plan actions', () => {
   })
 
   it('nextPlanName skips used names', () => {
-    expect(nextPlanName(null)).toBe('Plan 1')
-    expect(nextPlanName({ activePlanId: 'a', plans: [{ id: 'a', name: 'Plan 2' }] })).toBe('Plan 3')
+    expect(nextPlanName([])).toBe('Plan 1')
+    expect(nextPlanName([{ id: 'a', name: 'Plan 2', dataSet: 'nullius', updatedAt: T0 }])).toBe('Plan 3')
   })
 
   it('switchPlan restores the other plan and leaves the old key unchanged', () => {
-    const firstId = index().activePlanId
+    const firstId = activeId()
     useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
     useBlockStore.getState().setHorizonTechnologyIds(['x'])
     createPlan()
     const secondKey = KEY()
-    const firstContent = store[planKey('nullius', firstId)]
+    const firstContent = store[planKey(firstId)]
     expect(switchPlan(firstId)).toEqual({ type: 'ok' })
     expect(useBlockStore.getState().blocks[0].products[0]?.itemId).toBe('iron-plate')
     expect(useBlockStore.getState().horizonTechnologyIds).toEqual(['x'])
-    expect(store[planKey('nullius', firstId)]).toBe(firstContent)
+    expect(store[planKey(firstId)]).toBe(firstContent)
     expect(store[secondKey]).not.toContain('iron-plate')
-    expect(readIndex('nullius').activePlanId).toBe(firstId)
+    expect(storedList().lastPlanId).toBe(firstId)
   })
 
   it('switchPlan is a no-op for the active plan and an error for an unknown one', () => {
     const before = useBlockStore.getState().blocks
-    expect(switchPlan(index().activePlanId)).toEqual({ type: 'ok' })
+    expect(switchPlan(activeId())).toEqual({ type: 'ok' })
     expect(useBlockStore.getState().blocks).toBe(before)
     expect(switchPlan('nope').type).toBe('error')
     expect(useBlockStore.getState().blocks).toBe(before)
@@ -650,14 +915,14 @@ describe('plan actions', () => {
       horizonTechnologyIds: ['x'],
       defaultMachineOverrides: { crafting: 'asm-2' },
     })
-    const firstId = index().activePlanId
+    const firstId = activeId()
     createPlan()
     switchPlan(firstId)
-    const sourceContent = store[planKey('nullius', firstId)]
+    const sourceContent = store[planKey(firstId)]
     expect(duplicatePlan()).toEqual({ type: 'ok' })
     expect(names()).toEqual(['Plan 1', 'Plan 1 (copy)', 'Plan 2'])
     expect(activeName()).toBe('Plan 1 (copy)')
-    expect(store[planKey('nullius', firstId)]).toBe(sourceContent)
+    expect(store[planKey(firstId)]).toBe(sourceContent)
     const { blocks, activeBlockId, horizonTechnologyIds, defaultMachineOverrides } = useBlockStore.getState()
     expect(defaultMachineOverrides).toEqual({ crafting: 'asm-2' })
     expect(blocks.map(b => b.name)).toEqual(['Source', 'Consumer'])
@@ -696,53 +961,53 @@ describe('plan actions', () => {
   })
 
   it('renamePlan trims, cuts to 60 characters and refuses a blank name', () => {
-    const id = index().activePlanId
+    const id = activeId()
     expect(renamePlan(id, '  Late game  ')).toEqual({ type: 'ok' })
     expect(activeName()).toBe('Late game')
     expect(renamePlan(id, '   ').type).toBe('error')
     expect(activeName()).toBe('Late game')
     renamePlan(id, 'x'.repeat(100))
     expect(activeName()).toHaveLength(60)
-    expect(readIndex('nullius').plans[0].name).toHaveLength(60)
+    expect(plansOf('nullius')[0].name).toHaveLength(60)
   })
 
   it('deletePlan of a non-active plan removes its key and keeps the store', () => {
-    const firstId = index().activePlanId
+    const firstId = activeId()
     createPlan()
     useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
     const before = useBlockStore.getState().blocks
     expect(deletePlan(firstId)).toEqual({ type: 'ok' })
-    expect(store[planKey('nullius', firstId)]).toBeUndefined()
+    expect(store[planKey(firstId)]).toBeUndefined()
     expect(names()).toEqual(['Plan 2'])
     expect(useBlockStore.getState().blocks).toBe(before)
   })
 
   it('deletePlan of the active plan activates the next one, else the previous one', () => {
-    const firstId = index().activePlanId
+    const firstId = activeId()
     createPlan()
     createPlan()
-    const [, second, third] = index().plans
+    const [, second, third] = plans()
     switchPlan(second.id)
     deletePlan(second.id)
-    expect(index().activePlanId).toBe(third.id)
+    expect(activeId()).toBe(third.id)
     deletePlan(third.id)
-    expect(index().activePlanId).toBe(firstId)
+    expect(activeId()).toBe(firstId)
   })
 
   it('deletePlan of the only plan leaves a fresh empty "Plan 1" and never re-saves the old key', () => {
-    const oldId = index().activePlanId
+    const oldId = activeId()
     useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
     expect(deletePlan(oldId)).toEqual({ type: 'ok' })
     expect(names()).toEqual(['Plan 1'])
-    expect(index().activePlanId).not.toBe(oldId)
-    expect(store[planKey('nullius', oldId)]).toBeUndefined()
+    expect(activeId()).not.toBe(oldId)
+    expect(store[planKey(oldId)]).toBeUndefined()
     expect(useBlockStore.getState().blocks[0].products).toEqual([])
     useBlockStore.getState().addProduct({ id: 'g2', itemId: 'copper-plate', extraRate: 60 })
-    expect(store[planKey('nullius', oldId)]).toBeUndefined()
+    expect(store[planKey(oldId)]).toBeUndefined()
   })
 
   it('every action errors while game data is loading or another data set is loaded', () => {
-    const id = index().activePlanId
+    const id = activeId()
     const listed = usePlansStore.getState()
     for (const status of [{ type: 'loading' as const }, loadedStatus('seablock')]) {
       useGameDataStore.setState({ status })
@@ -765,30 +1030,31 @@ describe('multiple tabs', () => {
   })
   afterEach(() => { unsub() })
 
-  const index = () => usePlansStore.getState().index!
-  const names = () => index().plans.map(p => p.name)
-  const activeName = () => index().plans.find(p => p.id === index().activePlanId)!.name
-  const idOf = (name: string) => index().plans.find(p => p.name === name)!.id
+  const plans = () => usePlansStore.getState().plans
+  const activeId = () => usePlansStore.getState().activePlanId!
+  const names = () => plansOfDataSet(plans(), 'nullius').map(p => p.name)
+  const activeName = () => plans().find(p => p.id === activeId())!.name
+  const idOf = (name: string) => plans().find(p => p.name === name)!.id
 
-  /** Stand in for another tab: rewrite the stored index from the current one. */
+  /** Stand in for another tab: rewrite the stored list from the current one. */
   function otherTabIndex(mutate: (stored: PlanIndex) => PlanIndex): void {
-    store[planIndexKey('nullius')] = JSON.stringify(mutate(structuredClone(readIndex('nullius'))))
+    store[PLAN_LIST_KEY] = JSON.stringify(mutate(structuredClone(storedList())))
   }
   /** Another tab appends a plan with its own stored content. */
-  function otherTabCreates(id: string, name: string): void {
-    otherTabIndex(s => ({ ...s, plans: [...s.plans, { id, name }] }))
-    store[planKey('nullius', id)] = JSON.stringify(selectAppState(useBlockStore.getState()))
+  function otherTabCreates(id: string, name: string, dataSet = 'nullius'): void {
+    otherTabIndex(s => ({ ...s, plans: [...s.plans, { id, name, dataSet, updatedAt: T0 }] }))
+    store[planKey(id)] = JSON.stringify(selectAppState(useBlockStore.getState()))
   }
   /** Another tab deletes a plan (and its key). */
   function otherTabDeletes(id: string): void {
     otherTabIndex(s => ({ ...s, plans: s.plans.filter(p => p.id !== id) }))
-    delete store[planKey('nullius', id)]
+    delete store[planKey(id)]
   }
 
   it('keeps a plan another tab created when this tab renames', () => {
     otherTabCreates('x', 'Plan 2')
-    expect(renamePlan(index().activePlanId, 'A')).toEqual({ type: 'ok' })
-    expect(readIndex('nullius').plans.map(p => p.name)).toEqual(['A', 'Plan 2'])
+    expect(renamePlan(activeId(), 'A')).toEqual({ type: 'ok' })
+    expect(plansOf('nullius').map(p => p.name)).toEqual(['A', 'Plan 2'])
     expect(names()).toEqual(['A', 'Plan 2'])
   })
 
@@ -797,7 +1063,7 @@ describe('multiple tabs', () => {
     createPlan()
     expect(names()).toEqual(['Plan 1', 'Plan 2', 'Plan 3'])
     expect(activeName()).toBe('Plan 3')
-    expect(readIndex('nullius').plans.map(p => p.name)).toEqual(['Plan 1', 'Plan 2', 'Plan 3'])
+    expect(plansOf('nullius').map(p => p.name)).toEqual(['Plan 1', 'Plan 2', 'Plan 3'])
   })
 
   it('honours a plan another tab deleted', () => {
@@ -806,35 +1072,35 @@ describe('multiple tabs', () => {
     otherTabDeletes('x')
     expect(renamePlan('x', 'Nope')).toEqual({ type: 'error', message: expect.stringContaining('no longer exists') })
     createPlan()
-    expect(readIndex('nullius').plans.map(p => p.id)).not.toContain('x')
+    expect(plansOf('nullius').map(p => p.id)).not.toContain('x')
     expect(names()).toEqual(['Plan 1', 'Plan 2'])
   })
 
   it('keeps the stored order, and duplicate inserts after the active entry of the merged list', () => {
-    const first = index().activePlanId
+    const first = activeId()
     otherTabCreates('x', 'Plan 2')
     otherTabCreates('y', 'Plan 3')
     syncPlanIndex()
-    expect(index().plans.map(p => p.id)).toEqual([first, 'x', 'y'])
+    expect(plans().map(p => p.id)).toEqual([first, 'x', 'y'])
     duplicatePlan()
     expect(names()).toEqual(['Plan 1', 'Plan 1 (copy)', 'Plan 2', 'Plan 3'])
   })
 
   it('keeps the active plan per tab and the stored one when renaming', () => {
-    const mine = index().activePlanId
+    const mine = activeId()
     otherTabCreates('x', 'Plan 2')
-    otherTabIndex(s => ({ ...s, activePlanId: 'x' }))
+    otherTabIndex(s => ({ ...s, lastPlanId: 'x' }))
     const blocks = useBlockStore.getState().blocks
     syncPlanIndex()
-    expect(index().activePlanId).toBe(mine)
+    expect(activeId()).toBe(mine)
     expect(useBlockStore.getState().blocks, 'block store untouched').toBe(blocks)
     renamePlan('x', 'Other')
-    expect(readIndex('nullius').activePlanId, 'rename keeps the stored active plan').toBe('x')
-    expect(index().activePlanId).toBe(mine)
+    expect(storedList().lastPlanId, 'rename keeps the stored active plan').toBe('x')
+    expect(activeId()).toBe(mine)
     switchPlan('x')
-    expect(readIndex('nullius').activePlanId).toBe('x')
+    expect(storedList().lastPlanId).toBe('x')
     switchPlan(mine)
-    expect(readIndex('nullius').activePlanId).toBe(mine)
+    expect(storedList().lastPlanId).toBe(mine)
   })
 
   it('switches to the next plan when another tab deleted the active one, without rewriting its key', () => {
@@ -843,23 +1109,23 @@ describe('multiple tabs', () => {
     const middle = idOf('Plan 2')
     switchPlan(middle)
     const next = idOf('Plan 3')
-    const stored = JSON.parse(store[planKey('nullius', next)]) as AppState
+    const stored = JSON.parse(store[planKey(next)]) as AppState
     const block = makeEmptyBlock('From next')
-    store[planKey('nullius', next)] = JSON.stringify({ ...stored, blocks: [block], activeBlockId: block.id })
+    store[planKey(next)] = JSON.stringify({ ...stored, blocks: [block], activeBlockId: block.id })
     otherTabDeletes(middle)
     syncPlanIndex()
     expect(activeName()).toBe('Plan 3')
     expect(useBlockStore.getState().blocks[0].name).toBe('From next')
-    expect(store[planKey('nullius', middle)], 'deleted key not recreated').toBeUndefined()
+    expect(store[planKey(middle)], 'deleted key not recreated').toBeUndefined()
   })
 
   it('falls back to the previous plan when the deleted active plan was last', () => {
     createPlan()
-    const last = index().activePlanId
+    const last = activeId()
     otherTabDeletes(last)
     syncPlanIndex()
     expect(activeName()).toBe('Plan 1')
-    expect(store[planKey('nullius', last)]).toBeUndefined()
+    expect(store[planKey(last)]).toBeUndefined()
   })
 
   it('shows a rename from another tab and leaves the loaded plan alone', () => {
@@ -872,17 +1138,17 @@ describe('multiple tabs', () => {
 
   describe('guards', () => {
     it('ignores an unparsable stored index without quarantining it', () => {
-      store[planIndexKey('nullius')] = '{nope'
+      store[PLAN_LIST_KEY] = '{nope'
       syncPlanIndex()
       expect(names()).toEqual(['Plan 1'])
       expect(Object.keys(store).some(k => k.endsWith(':corrupt'))).toBe(false)
     })
 
     it('ignores a removed index', () => {
-      delete store[planIndexKey('nullius')]
+      delete store[PLAN_LIST_KEY]
       syncPlanIndex()
       expect(names()).toEqual(['Plan 1'])
-      expect(store[planIndexKey('nullius')]).toBeUndefined()
+      expect(store[PLAN_LIST_KEY]).toBeUndefined()
     })
 
     it('does nothing while game data is loading', () => {
@@ -902,92 +1168,82 @@ describe('multiple tabs', () => {
   })
 
   it('adopts a fresh "Plan 1" after another tab deleted everything', () => {
-    const old = index().activePlanId
+    const old = activeId()
     const block = makeEmptyBlock('Fresh')
-    store[planIndexKey('nullius')] = JSON.stringify({ activePlanId: 'n', plans: [{ id: 'n', name: 'Plan 1' }] })
-    store[planKey('nullius', 'n')] = JSON.stringify({ blocks: [block], activeBlockId: block.id })
-    delete store[planKey('nullius', old)]
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: 'n', plans: [{ id: 'n', name: 'Plan 1', dataSet: 'nullius', updatedAt: T0 }] })
+    store[planKey('n')] = JSON.stringify({ blocks: [block], activeBlockId: block.id })
+    delete store[planKey(old)]
     syncPlanIndex()
-    expect(index().plans.map(p => p.id)).toEqual(['n'])
+    expect(plans().map(p => p.id)).toEqual(['n'])
     expect(useBlockStore.getState().blocks[0].name).toBe('Fresh')
   })
 
-  /** Make storage refuse writes to the index key (quota exceeded) until the returned function is called. */
-  function refuseIndexWrites(): () => void {
-    localStorageMock.setItem.mockImplementation((key: string, value: string) => {
-      if (key.startsWith('factorio-planner:plan-index:')) throw new DOMException('full', 'QuotaExceededError')
-      store[key] = value
-    })
-    return () => localStorageMock.setItem.mockImplementation((key: string, value: string) => { store[key] = value })
-  }
+  /** Make storage refuse writes to the plan list (quota exceeded) until the returned function is called. */
+  const refuseIndexWrites = () => refuseWrites(key => key === PLAN_LIST_KEY)
 
   describe('memory-only plans', () => {
     it('keeps a plan whose index write was refused, and lists it once a write succeeds', () => {
       const allow = refuseIndexWrites()
       createPlan()
-      const created = index().activePlanId
-      expect(readIndex('nullius').plans.map(p => p.id)).not.toContain(created)
+      const created = activeId()
+      expect(plansOf('nullius').map(p => p.id)).not.toContain(created)
       syncPlanIndex()
-      expect(index().activePlanId, 'still on the new plan').toBe(created)
+      expect(activeId(), 'still on the new plan').toBe(created)
       expect(names()).toEqual(['Plan 1', 'Plan 2'])
       allow()
       renamePlan(created, 'Kept')
-      expect(readIndex('nullius').plans.map(p => p.name)).toEqual(['Plan 1', 'Kept'])
+      expect(plansOf('nullius').map(p => p.name)).toEqual(['Plan 1', 'Kept'])
       otherTabDeletes(created)
       syncPlanIndex()
-      expect(index().activePlanId, 'now a normal stored plan: deleted elsewhere').not.toBe(created)
+      expect(activeId(), 'now a normal stored plan: deleted elsewhere').not.toBe(created)
     })
 
     it('keeps the replacement "Plan 1" of a refused deletePlan', () => {
-      const only = index().activePlanId
+      const only = activeId()
       const allow = refuseIndexWrites()
       deletePlan(only)
-      const replacement = index().activePlanId
+      const replacement = activeId()
       expect(replacement).not.toBe(only)
       syncPlanIndex()
-      expect(index().activePlanId).toBe(replacement)
+      expect(activeId()).toBe(replacement)
       allow()
     })
 
-    it('keeps a migrated legacy plan that could only be kept in memory', () => {
-      unsub()
+    it('keeps a migrated plan that could only be kept in memory', () => {
       localStorageMock.clear()
-      store[planIndexKey('nullius')] = JSON.stringify({ activePlanId: 'p1', plans: [{ id: 'p1', name: 'P1' }] })
-      store[planKey('nullius', 'p1')] = JSON.stringify(selectAppState(useBlockStore.getState()))
-      storePlan('nullius', 'Legacy')
-      usePlansStore.setState({ sourceId: null, index: null })
-      useGameDataStore.setState({ status: { type: 'empty' } })
-      unsub = initAppStatePersistence()
+      seedLegacyIndex('nullius', 'p1', [['p1', 'P1', 'Legacy']])
       const allow = refuseIndexWrites()
+      unsub = restart(unsub)
       useGameDataStore.setState({ status: loadedStatus('nullius') })
       allow()
-      expect(names()).toEqual(['P1', 'Plan 2'])
-      const migrated = index().activePlanId
+      expect(names()).toEqual(['P1'])
       syncPlanIndex()
-      expect(index().activePlanId).toBe(migrated)
+      expect(activeId()).toBe('p1')
       expect(useBlockStore.getState().blocks[0].name).toBe('Legacy')
+      renamePlan('p1', 'Listed')
+      expect(plansOf('nullius').map(p => p.name)).toEqual(['Listed'])
     })
   })
 
   describe('stale tab', () => {
     it('does not recreate a plan key deleted elsewhere when autosaving', () => {
       createPlan()
-      const gone = index().activePlanId
+      const gone = activeId()
       otherTabDeletes(gone)
       useBlockStore.setState({ blocks: [makeEmptyBlock('Edited')] })
-      expect(store[planKey('nullius', gone)], 'no orphan key').toBeUndefined()
-      expect(index().activePlanId).not.toBe(gone)
+      expect(store[planKey(gone)], 'no orphan key').toBeUndefined()
+      expect(activeId()).not.toBe(gone)
     })
 
     it('catches up when game data finishes re-loading for the same data set', () => {
       createPlan()
-      const gone = index().activePlanId
+      const gone = activeId()
       useGameDataStore.setState({ status: { type: 'loading' } as never })
       otherTabDeletes(gone)
       syncPlanIndex()
-      expect(index().activePlanId, 'skipped while loading').toBe(gone)
+      expect(activeId(), 'skipped while loading').toBe(gone)
       useGameDataStore.setState({ status: loadedStatus('nullius') })
-      expect(index().activePlanId).not.toBe(gone)
+      expect(activeId()).not.toBe(gone)
     })
 
     it('does not sync under an error status', () => {
@@ -999,7 +1255,7 @@ describe('multiple tabs', () => {
 
     it('duplicatePlan refuses when the active plan was deleted elsewhere', () => {
       createPlan()
-      const gone = index().activePlanId
+      const gone = activeId()
       otherTabDeletes(gone)
       expect(duplicatePlan()).toEqual({ type: 'error', message: expect.stringContaining('no longer exists') })
       expect(names()).toEqual(['Plan 1'])
@@ -1007,28 +1263,28 @@ describe('multiple tabs', () => {
 
     it('switchPlan records the choice when the sync already moved onto that plan', () => {
       createPlan()
-      const gone = index().activePlanId
+      const gone = activeId()
       const first = idOf('Plan 1')
       otherTabDeletes(gone)
-      otherTabIndex(s => ({ ...s, activePlanId: 'other' }))
+      otherTabIndex(s => ({ ...s, lastPlanId: 'other' }))
       expect(switchPlan(first)).toEqual({ type: 'ok' })
-      expect(readIndex('nullius').activePlanId).toBe(first)
+      expect(storedList().lastPlanId).toBe(first)
     })
   })
 
   describe('custom upload removed by another tab', () => {
-    it('does not write the index or plan keys back', () => {
-      unsub()
-      usePlansStore.setState({ sourceId: null, index: null })
-      useGameDataStore.setState({ status: { type: 'empty' } })
-      unsub = initAppStatePersistence()
+    it('does not write the list or plan keys back (T2)', () => {
+      unsub = restart(unsub)
       useGameDataStore.setState({ status: loadedStatus('custom:x') })
-      const id = index().activePlanId
+      const id = activeId()
       removeCustomPlans()
+      const before = store[PLAN_LIST_KEY]
       expect(createPlan()).toEqual({ type: 'ok' })
       useBlockStore.setState({ blocks: [makeEmptyBlock('Edited')] })
-      expect(Object.keys(store).filter(k => k.includes('custom:x'))).toEqual([])
-      expect(store[planKey('custom:x', id)]).toBeUndefined()
+      expect(plans().some(p => p.dataSet === 'custom:x'), 'the tab still shows its plans').toBe(true)
+      expect(storedList().plans.some(p => p.dataSet === 'custom:x')).toBe(false)
+      expect(store[planKey(id)]).toBeUndefined()
+      expect(store[PLAN_LIST_KEY]).toBe(before)
     })
   })
 
@@ -1045,7 +1301,7 @@ describe('multiple tabs', () => {
       add = vi.fn((_type: string, h: Handler) => { handler = h })
       remove = vi.fn()
       ;(globalThis as { window?: unknown }).window = { addEventListener: add, removeEventListener: remove }
-      usePlansStore.setState({ sourceId: null, index: null })
+      usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null })
       off = initAppStatePersistence()
       unsub = off
     })
@@ -1060,15 +1316,327 @@ describe('multiple tabs', () => {
       expect(remove).toHaveBeenCalledWith('storage', handler)
     })
 
-    it('merges on an event for the index key only', () => {
+    it('merges on an event for the plan list key only', () => {
       otherTabCreates('x', 'Plan 2')
-      handler({ storageArea: localStorageMock, key: planIndexKey('seablock') })
+      handler({ storageArea: localStorageMock, key: legacyPlanIndexKey('nullius') })
+      handler({ storageArea: localStorageMock, key: planKey('x') })
       handler({ storageArea: localStorageMock, key: null })
-      handler({ storageArea: {}, key: planIndexKey('nullius') })
+      handler({ storageArea: {}, key: PLAN_LIST_KEY })
       expect(names()).toEqual(['Plan 1'])
-      handler({ storageArea: localStorageMock, key: planIndexKey('nullius') })
+      handler({ storageArea: localStorageMock, key: PLAN_LIST_KEY })
       expect(names()).toEqual(['Plan 1', 'Plan 2'])
     })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Activation, `updatedAt`, one data set's view, other tabs
+// ---------------------------------------------------------------------------
+
+describe('one plan list', () => {
+  let unsub: () => void
+  beforeEach(() => { unsub = initAppStatePersistence() })
+  afterEach(() => { unsub(); vi.useRealTimers() })
+
+  const SEA = 'kompetenz-seablock'
+  const entry = (id: string, dataSet: string, updatedAt = T0, name = id): PlanEntry => ({ id, name, dataSet, updatedAt })
+  /** Seed the stored list (new layout) with a body per plan. */
+  function seed(plans: PlanEntry[], lastPlanId: string | null): void {
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId, plans })
+    for (const p of plans) store[planKey(p.id)] = planBody(`body of ${p.id}`)
+  }
+  const activeId = () => usePlansStore.getState().activePlanId
+  const plans = () => usePlansStore.getState().plans
+  const load = (id: string) => useGameDataStore.setState({ status: loadedStatus(id) })
+  const idsInList = () => storedList().plans.map(p => p.id)
+
+  describe('activation', () => {
+    it('A1: opens lastPlanId when it belongs to the data set', () => {
+      seed([entry('a', 'nullius'), entry('b', 'nullius', '2026-02-01T00:00:00.000Z')], 'a')
+      load('nullius')
+      expect(activeId()).toBe('a')
+      expect(useBlockStore.getState().blocks[0].name).toBe('body of a')
+    })
+
+    it('A2: opens the most recently edited plan when lastPlanId belongs to another data set', () => {
+      seed([entry('a', 'nullius'), entry('b', 'nullius', '2026-02-01T00:00:00.000Z'), entry('s', SEA)], 's')
+      load('nullius')
+      expect(activeId()).toBe('b')
+    })
+
+    it('A2: the first plan wins a tie', () => {
+      seed([entry('a', 'nullius'), entry('b', 'nullius')], null)
+      load('nullius')
+      expect(activeId()).toBe('a')
+    })
+
+    it('A3: reopens the plan this tab had open in a data set, not the most recently edited one', () => {
+      seed([entry('a', 'nullius'), entry('b', 'nullius', '2026-02-01T00:00:00.000Z')], null)
+      load('nullius')
+      expect(activeId()).toBe('b')
+      switchPlan('a')
+      load(SEA)
+      load('nullius')
+      expect(activeId()).toBe('a')
+    })
+
+    it('A4: writes lastPlanId as the plan it opened', () => {
+      seed([entry('a', 'nullius'), entry('b', 'nullius', '2026-02-01T00:00:00.000Z')], 'a')
+      load('nullius')
+      expect(storedList().lastPlanId).toBe('a')
+      load(SEA)
+      expect(storedList().lastPlanId).toBe(activeId())
+      expect(activeId()).not.toBe('a')
+    })
+
+    it('A5: gives a data set without plans an empty "Plan 1" at the end of the list', () => {
+      seed([entry('a', 'nullius'), entry('b', 'nullius')], 'a')
+      load(SEA)
+      expect(idsInList().slice(0, 2)).toEqual(['a', 'b'])
+      expect(storedList().plans[2]).toMatchObject({ name: 'Plan 1', dataSet: SEA })
+      expect(activeId()).toBe(storedList().plans[2].id)
+    })
+
+    it('hands plans of no data set to the first data set loaded', () => {
+      store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: null, plans: [{ ...entry('a', 'nullius'), dataSet: null }] })
+      store[planKey('a')] = planBody('Unowned')
+      unsub = restart(unsub)
+      load(SEA)
+      expect(plansOf(SEA).map(p => p.id)).toEqual(['a'])
+      expect(useBlockStore.getState().blocks[0].name).toBe('Unowned')
+    })
+
+    it('keeps plans that are only in memory across a data set switch', () => {
+      load('nullius')
+      const allow = refuseWrites(k => k === PLAN_LIST_KEY)
+      createPlan()
+      const created = activeId()
+      load(SEA)
+      allow()
+      renamePlan(activeId()!, 'Sea')
+      expect(idsInList()).toContain(created)
+    })
+  })
+
+  describe('updatedAt', () => {
+    const at = (iso: string) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso)) }
+
+    it('U1: an edit stamps the open plan only and keeps a lastPlanId another tab set', () => {
+      at('2026-03-01T00:00:00.000Z')
+      load('nullius')
+      createPlan()
+      const [first, second] = plans()
+      store[PLAN_LIST_KEY] = JSON.stringify({ ...storedList(), lastPlanId: first.id })
+      at('2026-03-02T00:00:00.000Z')
+      useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
+      const stored = storedList()
+      expect(stored.plans.find(p => p.id === second.id)!.updatedAt).toBe('2026-03-02T00:00:00.000Z')
+      expect(stored.plans.find(p => p.id === first.id)!.updatedAt).toBe(first.updatedAt)
+      expect(stored.lastPlanId).toBe(first.id)
+    })
+
+    it('U2: opening a plan whose content did not change leaves its updatedAt alone', () => {
+      at('2026-03-01T00:00:00.000Z')
+      load('nullius')
+      const first = activeId()!
+      createPlan()
+      const before = plans().find(p => p.id === first)!.updatedAt
+      at('2026-03-05T00:00:00.000Z')
+      expect(switchPlan(first)).toEqual({ type: 'ok' })
+      expect(plans().find(p => p.id === first)!.updatedAt).toBe(before)
+      expect(storedList().plans.find(p => p.id === first)!.updatedAt).toBe(before)
+    })
+
+    it('U3: create, duplicate and import stamp the new plan; rename does not', () => {
+      at('2026-03-01T00:00:00.000Z')
+      load('nullius')
+      at('2026-03-02T00:00:00.000Z')
+      createPlan()
+      expect(plans()[1].updatedAt).toBe('2026-03-02T00:00:00.000Z')
+      at('2026-03-03T00:00:00.000Z')
+      duplicatePlan()
+      expect(plans()[2].updatedAt).toBe('2026-03-03T00:00:00.000Z')
+      at('2026-03-04T00:00:00.000Z')
+      const block = makeEmptyBlock('Imported')
+      importPlanAsNew({ blocks: [block], activeBlockId: block.id, horizonTechnologyIds: [], defaultMachineOverrides: {} }, 'nullius', 'x.json')
+      const imported = plans().find(p => p.name === 'x')!
+      expect(imported.updatedAt).toBe('2026-03-04T00:00:00.000Z')
+      at('2026-03-05T00:00:00.000Z')
+      renamePlan(imported.id, 'Renamed')
+      expect(plans().find(p => p.id === imported.id)!.updatedAt).toBe('2026-03-04T00:00:00.000Z')
+    })
+  })
+
+  describe('one data set\'s view', () => {
+    it('V1: a data set\'s first plan is "Plan 1" and its next ones count its own plans', () => {
+      seed([entry('a', 'nullius', T0, 'Plan 1'), entry('b', 'nullius', T0, 'Plan 2')], 'a')
+      load(SEA)
+      expect(plans().at(-1)).toMatchObject({ name: 'Plan 1', dataSet: SEA })
+      createPlan()
+      expect(plans().at(-1)).toMatchObject({ name: 'Plan 2', dataSet: SEA })
+    })
+
+    it('V2: deleting a data set\'s only plan leaves a fresh "Plan 1" in its place and the others alone', () => {
+      seed([entry('n1', 'nullius'), entry('s1', SEA), entry('n2', 'nullius')], 's1')
+      load(SEA)
+      expect(deletePlan('s1')).toEqual({ type: 'ok' })
+      const list = storedList().plans
+      expect(list.map(p => p.id).filter(id => id !== list[1].id)).toEqual(['n1', 'n2'])
+      expect(list[1]).toMatchObject({ name: 'Plan 1', dataSet: SEA })
+      expect(activeId()).toBe(list[1].id)
+      expect(store[planKey('s1')]).toBeUndefined()
+      expect(store[planKey('n1')]).toBeDefined()
+    })
+
+    it('V3: deleting the open plan opens the next plan of the same data set, skipping other data sets', () => {
+      seed([entry('n1', 'nullius'), entry('s1', SEA), entry('n2', 'nullius')], 'n1')
+      load('nullius')
+      expect(activeId()).toBe('n1')
+      deletePlan('n1')
+      expect(activeId()).toBe('n2')
+    })
+
+    it('V4: switching to, renaming or deleting another data set\'s plan is refused', () => {
+      seed([entry('n1', 'nullius'), entry('s1', SEA)], 'n1')
+      load('nullius')
+      const refused = { type: 'error', message: 'That plan no longer exists.' }
+      expect(switchPlan('s1')).toEqual(refused)
+      expect(renamePlan('s1', 'x')).toEqual(refused)
+      expect(deletePlan('s1')).toEqual(refused)
+      expect(idsInList()).toEqual(['n1', 's1'])
+    })
+
+    it('V5: a duplicate goes right after its source in the whole list', () => {
+      seed([entry('n1', 'nullius'), entry('s1', SEA), entry('n2', 'nullius')], 'n1')
+      load('nullius')
+      duplicatePlan()
+      expect(storedList().plans.map(p => p.name)).toEqual(['n1', 'n1 (copy)', 's1', 'n2'])
+      expect(storedList().plans[1].dataSet).toBe('nullius')
+    })
+
+    it('V6: an imported plan belongs to the loaded data set', () => {
+      seed([entry('s1', SEA)], 's1')
+      load('nullius')
+      const block = makeEmptyBlock('Imported')
+      importPlanAsNew({ blocks: [block], activeBlockId: block.id, horizonTechnologyIds: [], defaultMachineOverrides: {} }, 'nullius', 'x.json')
+      expect(storedList().plans.at(-1)).toMatchObject({ name: 'x', dataSet: 'nullius' })
+    })
+  })
+
+  describe('other tabs', () => {
+    it('T1: another tab renaming a plan of another data set is merged, with the block store and this view untouched', () => {
+      seed([entry('n1', 'nullius'), entry('s1', SEA)], 'n1')
+      load('nullius')
+      const blocks = useBlockStore.getState().blocks
+      store[PLAN_LIST_KEY] = JSON.stringify({ ...storedList(), plans: storedList().plans.map(p => (p.id === 's1' ? { ...p, name: 'Renamed' } : p)) })
+      syncPlanIndex()
+      expect(plans().map(p => p.name)).toEqual(['n1', 'Renamed'])
+      expect(plansOfDataSet(plans(), 'nullius').map(p => p.id)).toEqual(['n1'])
+      expect(useBlockStore.getState().blocks).toBe(blocks)
+      expect(activeId()).toBe('n1')
+    })
+
+    it('T3: a bundled data set\'s plans that vanish from the stored list are written back by the next action', () => {
+      load('nullius')
+      const id = activeId()!
+      store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: null, plans: [] })
+      renamePlan(id, 'Back')
+      expect(storedList().plans.map(p => [p.id, p.name])).toEqual([[id, 'Back']])
+    })
+  })
+})
+
+
+describe('review hardening', () => {
+  let unsub: () => void
+  beforeEach(() => { unsub = initAppStatePersistence() })
+  afterEach(() => { unsub(); vi.useRealTimers() })
+
+  const UP = 'custom:x.json#0000000a'
+  const load = (id: string) => useGameDataStore.setState({ status: loadedStatus(id) })
+  const plans = () => usePlansStore.getState().plans
+  const idsInList = () => storedList().plans.map(p => p.id)
+
+  it('R1: plans of an upload another tab removed are not written back when this tab then picks another data set', () => {
+    load(UP)
+    createPlan()
+    removeCustomPlans() // Another tab picked a bundled data set.
+    renamePlan(plans()[0].id, 'Renamed')
+    expect(storedList().plans.some(p => p.dataSet === UP)).toBe(false)
+    load('nullius')
+    expect(storedList().plans.some(p => p.dataSet === UP)).toBe(false)
+    expect(plansOf('nullius').length).toBeGreaterThan(0)
+  })
+
+  it('R2: a body an old tab rewrote after the migration replaces the migrated one instead of becoming a new plan', () => {
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N', 'old']])
+    unsub = restart(unsub)
+    const edited = planBody('edited')
+    store[legacyPlanKey('nullius', 'n1')] = edited
+    unsub = restart(unsub)
+    expect(idsInList()).toEqual(['n1'])
+    expect(store[planKey('n1')]).toBe(edited)
+    expect(store[legacyPlanKey('nullius', 'n1')]).toBeUndefined()
+  })
+
+  it('R3: an old :corrupt copy follows the plan of its own data set when two data sets used the same plan id', () => {
+    seedLegacyIndex('nullius', 'p', [['p', 'In nullius', 'nullius body']])
+    seedLegacyIndex(UP, 'p', [['p', 'In upload', 'upload body']])
+    store[legacyPlanKey('nullius', 'p') + ':corrupt'] = 'bad nullius'
+    store[legacyPlanKey(UP, 'p') + ':corrupt'] = 'bad upload'
+    unsub = restart(unsub)
+    const upload = plansOf(UP)[0]
+    expect(upload.id).not.toBe('p')
+    expect(store[planKey('p') + ':corrupt']).toBe('bad nullius')
+    expect(store[planKey(upload.id) + ':corrupt']).toBe('bad upload')
+  })
+
+  it('R4: a migration that died before the list was written gives a collided plan the same id on the next start', () => {
+    seedLegacyIndex('nullius', 'p', [['p', 'In nullius', 'nullius body']])
+    seedLegacyIndex(UP, 'p', [['p', 'In upload', 'upload body']])
+    const uploadBody = store[legacyPlanKey(UP, 'p')]
+    const allow = refuseWrites(k => k === PLAN_LIST_KEY)
+    unsub = restart(unsub)
+    allow()
+    unsub = restart(unsub)
+    const upload = plansOf(UP)[0]
+    expect(store[planKey(upload.id)]).toBe(uploadBody)
+    expect(Object.keys(store).filter(k => k.startsWith(PLAN_KEY_PREFIX) && !k.endsWith(':corrupt')).sort()).toEqual([planKey('p'), planKey(upload.id)].sort())
+  })
+
+  it('R5: opening a plan whose stored body is only formatted differently does not count as an edit', () => {
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: 'a', plans: [{ id: 'a', name: 'A', dataSet: 'nullius', updatedAt: T0 }] })
+    store[planKey('a')] = JSON.stringify(JSON.parse(planBody('Pretty')), null, 2)
+    load('nullius')
+    expect(useBlockStore.getState().blocks[0].name).toBe('Pretty')
+    expect(storedList().plans[0].updatedAt).toBe(T0)
+    expect(plans()[0].updatedAt).toBe(T0)
+  })
+
+  it('R6: a list another tab rebuilt (plans of no data set) is adopted, not read as a removed upload', () => {
+    load(UP)
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: null, plans: plans().map(p => ({ ...p, dataSet: null })) })
+    syncPlanIndex()
+    expect(createPlan()).toEqual({ type: 'ok' })
+    expect(plansOf(UP).length).toBe(2)
+    expect(plansOfDataSet(plans(), UP).length).toBe(2)
+  })
+
+  it('R6: a bundled tab still lists its plans after the list was rebuilt', () => {
+    load('nullius')
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: null, plans: plans().map(p => ({ ...p, dataSet: null })) })
+    syncPlanIndex()
+    expect(plansOfDataSet(plans(), 'nullius').length).toBe(1)
+  })
+
+  it('R7: a list that became unreadable mid-session is quarantined and the plans other tabs made are kept', () => {
+    load('nullius')
+    store[planKey('other')] = planBody('Other tab')
+    store[PLAN_LIST_KEY] = 'garbage'
+    expect(createPlan()).toEqual({ type: 'ok' })
+    expect(store[PLAN_LIST_KEY + ':corrupt']).toBe('garbage')
+    expect(idsInList()).toContain('other')
+    expect(plans().some(p => p.id === 'other')).toBe(true)
   })
 })
 
@@ -1341,7 +1909,8 @@ describe('plan import', () => {
       const before = useBlockStore.getState().blocks
       expect(importPlanAsNew(makeState(), 'nullius', 'a.json')).toEqual({ type: 'error', message: 'Load game data first.' })
       expect(useBlockStore.getState().blocks).toBe(before)
-      expect(usePlansStore.getState().index).toBeNull()
+      expect(usePlansStore.getState().sourceId).toBeNull()
+      expect(usePlansStore.getState().plans).toEqual([])
     })
 
     it('refuses when the loaded game data changed since the check', () => {
@@ -1350,7 +1919,7 @@ describe('plan import', () => {
       expect(importPlanAsNew(makeState(), 'nullius', 'a.json'))
         .toEqual({ type: 'error', message: 'The loaded game data changed; pick the file again.' })
       expect(useBlockStore.getState().blocks).toBe(before)
-      expect(usePlansStore.getState().index!.plans).toHaveLength(1)
+      expect(usePlansStore.getState().plans).toHaveLength(1)
     })
 
     it('remaps the served lists to the new block ids', () => {
@@ -1373,21 +1942,22 @@ describe('plan import', () => {
     it('adds a plan named after the file, makes it active and leaves the previous plan alone', () => {
       useGameDataStore.setState({ status: loadedStatus('nullius') })
       useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
-      const previousId = usePlansStore.getState().index!.activePlanId
+      const previousId = usePlansStore.getState().activePlanId!
       const previous = JSON.stringify(selectAppState(useBlockStore.getState()))
       const imported = makeState('b2')
       expect(importPlanAsNew(imported, 'nullius', 'block-connection.json')).toEqual({ type: 'ok' })
-      const index = readIndex('nullius')
-      expect(index.plans.map(p => p.name)).toEqual(['Plan 1', 'block-connection'])
-      expect(index.activePlanId).toBe(index.plans[1].id)
+      const stored = plansOf('nullius')
+      expect(stored.map(p => p.name)).toEqual(['Plan 1', 'block-connection'])
+      expect(storedList().lastPlanId).toBe(stored[1].id)
+      expect(usePlansStore.getState().activePlanId).toBe(stored[1].id)
       const state = useBlockStore.getState()
       expect(state.blocks.map(b => b.name)).toEqual(['b1', 'b2'])
       expect(state.blocks.some(b => imported.blocks.some(i => i.id === b.id)), 'ids are fresh').toBe(false)
       expect(state.activeBlockId).toBe(state.blocks[1].id)
       expect(state.horizonTechnologyIds).toEqual(['electronics'])
       expect(state.history).toEqual({})
-      expect(JSON.stringify(JSON.parse(store[planKey('nullius', previousId)]))).toBe(previous)
-      expect(store[planKey('nullius', index.activePlanId)]).toContain('electronics')
+      expect(JSON.stringify(JSON.parse(store[planKey(previousId)]))).toBe(previous)
+      expect(store[planKey(stored[1].id)]).toContain('electronics')
     })
 
     it('never stores the data set stamp of an exported file', () => {
@@ -1396,7 +1966,7 @@ describe('plan import', () => {
       expect(check.type).toBe('ok')
       if (check.type !== 'ok') return
       importPlanAsNew(check.appState, check.sourceId, 'stamped.json')
-      const stored = JSON.parse(store[planKey('nullius', readIndex('nullius').activePlanId)]) as unknown
+      const stored = JSON.parse(store[KEY()]) as unknown
       expect(stored).toBeTypeOf('object')
       expect(stored).not.toHaveProperty('dataSet')
     })
@@ -1404,7 +1974,7 @@ describe('plan import', () => {
     it('names a plan "Plan N" when the file name has no usable base name', () => {
       useGameDataStore.setState({ status: loadedStatus('nullius') })
       importPlanAsNew(makeState(), 'nullius', '.json')
-      expect(usePlansStore.getState().index!.plans.map(p => p.name)).toEqual(['Plan 1', 'Plan 2'])
+      expect(usePlansStore.getState().plans.map(p => p.name)).toEqual(['Plan 1', 'Plan 2'])
     })
 
     it('importing the same plan twice gives two plans with no shared block ids', () => {
@@ -1413,7 +1983,7 @@ describe('plan import', () => {
       importPlanAsNew(imported, 'nullius', 'same.json')
       const firstIds = useBlockStore.getState().blocks.map(b => b.id)
       importPlanAsNew(imported, 'nullius', 'same.json')
-      expect(usePlansStore.getState().index!.plans.map(p => p.name)).toEqual(['Plan 1', 'same', 'same'])
+      expect(usePlansStore.getState().plans.map(p => p.name)).toEqual(['Plan 1', 'same', 'same'])
       expect(useBlockStore.getState().blocks.some(b => firstIds.includes(b.id))).toBe(false)
     })
   })
