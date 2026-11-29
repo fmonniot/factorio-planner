@@ -40,6 +40,7 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 
 ## Data sets
 
+- [ ] **Plans first.** Make the plan the primitive: a plan records its game data set, opening it loads that data, and the player picks the data set only when creating a plan. Several uploads side by side, a plan library as the landing view. Design and phases in [plans-first/](plans-first/plan.md).
 - [ ] **Icon layers with 0 < `tint` alpha < 1 are composited as opaque.** `compositeIconLayers` ignores a fractional tint alpha, so such layers are drawn too strongly (565 items, 588 recipes, 119 fluids and 24 technologies in the Seablock dump). Fixing it changes the `nullius-ethylene` golden (layer 0 has alpha 0.7) and needs a re-export of the affected icons.
 - [ ] **More bundled data sets.** Nullius and Seablock are bundled. Candidates: vanilla Factorio 2.0.
 
