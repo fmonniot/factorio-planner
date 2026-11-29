@@ -4,7 +4,8 @@ import {
   saveAppState,
   activateDataSet,
   initAppStatePersistence,
-  removeCustomPlans,
+  releaseUnusedUpload,
+  storedLastDataSet,
   checkPlanImport,
   findUnknownPlanIds,
   importPlanAsNew,
@@ -27,6 +28,7 @@ import { usePlansStore, plansOfDataSet } from './plansStore'
 import { legacyPlanStorageKey, legacyPlanIndexKey, legacyPlanKey, planKey, PLAN_KEY_PREFIX, PLAN_LIST_KEY, GAME_DATA_SOURCE_KEY } from './sourceId'
 import { HEX_COLOR_RE } from '../data/blockColors'
 import { useGameDataStore } from './gameDataStore'
+import { makeFakeIndexedDb } from '../test/fakeIndexedDb'
 import type { AppState, GameData, Block, GameRecipeNode, PlanEntry, PlanIndex } from '../data/types'
 
 const T0 = '2026-01-01T00:00:00.000Z'
@@ -39,6 +41,15 @@ function storedList(): PlanIndex {
 /** The stored entries of one data set. */
 function plansOf(dataSet: string): PlanEntry[] {
   return storedList().plans.filter(p => p.dataSet === dataSet)
+}
+
+/** What another tab does when it deletes an upload with its last plan: the list loses the data set's plans and their keys go. */
+function removeUploadElsewhere(dataSet: string): void {
+  const list = storedList()
+  const gone = list.plans.filter(p => p.dataSet === dataSet)
+  const lastPlanId = gone.some(p => p.id === list.lastPlanId) ? null : list.lastPlanId
+  store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId, plans: list.plans.filter(p => p.dataSet !== dataSet) })
+  for (const p of gone) delete store[planKey(p.id)]
 }
 
 /** Storage key of the plan this tab has open. */
@@ -432,78 +443,112 @@ describe('custom plans', () => {
   beforeEach(() => { unsub = initAppStatePersistence() })
   afterEach(() => { unsub() })
 
-  /** Stores the keys of the old layout (index, one plan, an old-shape plan and a corrupt copy) for a data set. */
-  function storeOldKeys(sourceId: string) {
-    localStorageMock.setItem(legacyPlanIndexKey(sourceId), JSON.stringify({ activePlanId: 'p', plans: [{ id: 'p', name: 'Plan 1' }] }))
-    localStorageMock.setItem(legacyPlanKey(sourceId, 'p'), '{}')
-    localStorageMock.setItem(legacyPlanKey(sourceId, 'p') + ':corrupt', 'x')
-    localStorageMock.setItem(legacyPlanStorageKey(sourceId), '{}')
-  }
-
-  it('removeCustomPlans drops old-layout custom keys but keeps bundled ones and the kept upload', () => {
-    storeOldKeys('nullius')
-    storeOldKeys('custom:a.json#1')
-    storeOldKeys('custom:b.json#2')
-    const bKeys = Object.keys(store).filter(k => k.includes('custom:b.json#2')).sort()
-    removeCustomPlans('custom:b.json#2')
-    expect(Object.keys(store).filter(k => k.includes('custom:a.json#1'))).toEqual([])
-    expect(Object.keys(store).filter(k => k.includes('custom:b.json#2')).sort()).toEqual(bKeys)
-    expect(Object.keys(store).filter(k => k.includes('nullius'))).toHaveLength(4)
-    removeCustomPlans()
-    expect(Object.keys(store).filter(k => k.includes('custom:'))).toEqual([])
-    expect(Object.keys(store).filter(k => k.includes('nullius'))).toHaveLength(4)
-  })
-
-  it('removeCustomPlans removes the uploads\' entries and their plan keys but keeps bundled plans and the kept upload (T5)', () => {
-    const n = storePlan('nullius', 'N')
+  it('activating a second upload keeps the first one\'s plans', () => {
     const a = storePlan('custom:a.json#1', 'A')
-    store[planKey(a) + ':corrupt'] = 'x'
-    const b = storePlan('custom:b.json#2', 'B')
-    const b12 = storePlan('custom:b.json#12', 'B12')
-    removeCustomPlans('custom:b.json#2')
-    expect(storedList().plans.map(p => p.id)).toEqual([n, b])
-    expect(store[planKey(a)]).toBeUndefined()
-    expect(store[planKey(a) + ':corrupt']).toBeUndefined()
-    expect(store[planKey(b12)], 'an upload whose name only starts like the kept one').toBeUndefined()
-    expect(store[planKey(b)]).toBeDefined()
-    expect(store[planKey(n)]).toBeDefined()
-    expect(storedList().lastPlanId, 'pointed at a removed plan').toBeNull()
-    removeCustomPlans()
-    expect(storedList().plans.map(p => p.id)).toEqual([n])
-    expect(store[planKey(b)]).toBeUndefined()
-  })
-
-  it('removeCustomPlans keeps a lastPlanId that is still listed', () => {
-    storePlan('custom:a.json#1', 'A')
-    const n = storePlan('nullius', 'N')
-    removeCustomPlans()
-    expect(storedList().lastPlanId).toBe(n)
-  })
-
-  it('removeCustomPlans leaves an unreadable or missing list alone', () => {
-    removeCustomPlans()
-    expect(store[PLAN_LIST_KEY]).toBeUndefined()
-    store[PLAN_LIST_KEY] = 'not json'
-    removeCustomPlans()
-    expect(store[PLAN_LIST_KEY]).toBe('not json')
-    expect(store[PLAN_LIST_KEY + ':corrupt']).toBeUndefined()
-  })
-
-  it('drops an old-layout upload whose file name merely starts like the kept one', () => {
-    storeOldKeys('custom:a.json#1')
-    storeOldKeys('custom:a.json#12')
-    removeCustomPlans('custom:a.json#1')
-    expect(Object.keys(store).some(k => k.includes('custom:a.json#12'))).toBe(false)
-    expect(Object.keys(store).some(k => k.includes('custom:a.json#1'))).toBe(true)
-  })
-
-  it('activating a new upload drops the plans of the replaced one', () => {
-    const a = storePlan('custom:a.json#1', 'A')
-    storeOldKeys('custom:a.json#1')
     useGameDataStore.setState({ status: loadedStatus('custom:b.json#2') })
-    expect(Object.keys(store).some(k => k.includes('custom:a.json#1'))).toBe(false)
-    expect(store[planKey(a)]).toBeUndefined()
-    expect(storedList().plans.map(p => p.dataSet)).toEqual(['custom:b.json#2'])
+    expect(storedList().plans.map(p => p.dataSet).sort()).toEqual(['custom:a.json#1', 'custom:b.json#2'])
+    expect(store[planKey(a)]).toBeDefined()
+  })
+})
+
+describe('storedLastDataSet', () => {
+  it('names the data set of the plan lastPlanId points at', () => {
+    storePlan('nullius', 'N')
+    storePlan('custom:a.json#1', 'A')
+    expect(storedLastDataSet()).toBe('custom:a.json#1')
+  })
+
+  it('is null for a missing list, an unreadable list and a null lastPlanId', () => {
+    expect(storedLastDataSet()).toBeNull()
+    store[PLAN_LIST_KEY] = 'not json'
+    expect(storedLastDataSet()).toBeNull()
+    delete store[PLAN_LIST_KEY]
+    storePlan('nullius', 'N')
+    store[PLAN_LIST_KEY] = JSON.stringify({ ...storedList(), lastPlanId: null })
+    expect(storedLastDataSet()).toBeNull()
+  })
+})
+
+describe('releaseUnusedUpload', () => {
+  const ID = 'custom:x.json#0000000a'
+  const seed = () => ({ [ID]: { json: '{}', filename: 'x.json', uploadedAt: T0 } })
+  const stub = (opts: Parameters<typeof makeFakeIndexedDb>[0] = {}) => {
+    const fake = makeFakeIndexedDb({ version: 2, records: seed(), ...opts })
+    vi.stubGlobal('indexedDB', fake.factory)
+    return fake
+  }
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('deletes an upload no listed plan uses', async () => {
+    const fake = stub()
+    storePlan('nullius', 'N')
+    expect(await releaseUnusedUpload(ID)).toBe(true)
+    expect(fake.records.has(ID)).toBe(false)
+  })
+
+  it('keeps an upload a listed plan uses', async () => {
+    const fake = stub()
+    storePlan(ID, 'X')
+    expect(await releaseUnusedUpload(ID)).toBe(false)
+    expect(fake.records.has(ID)).toBe(true)
+  })
+
+  it('rechecks the list inside the database request, so a plan stored meanwhile keeps the upload', async () => {
+    const fake = stub()
+    storePlan('nullius', 'N')
+    const p = releaseUnusedUpload(ID)
+    storePlan(ID, 'X')
+    expect(await p).toBe(false)
+    expect(fake.records.has(ID)).toBe(true)
+  })
+
+  it('keeps an upload while this tab holds a memory-only plan of it', async () => {
+    const fake = stub()
+    storePlan('nullius', 'N')
+    const unsub = initAppStatePersistence()
+    localStorageMock.setItem.mockImplementation((key: string, value: string) => {
+      if (key === PLAN_LIST_KEY) throw new DOMException('quota', 'QuotaExceededError')
+      store[key] = value
+    })
+    useGameDataStore.setState({ status: loadedStatus(ID) })
+    expect(usePlansStore.getState().plans.some(p => p.dataSet === ID)).toBe(true)
+    expect(storedList().plans.some(p => p.dataSet === ID)).toBe(false)
+    expect(await releaseUnusedUpload(ID)).toBe(false)
+    expect(fake.records.has(ID)).toBe(true)
+    localStorageMock.setItem.mockImplementation((key: string, value: string) => { store[key] = value })
+    unsub()
+  })
+
+  it('keeps the upload when the list is unreadable or missing', async () => {
+    const fake = stub()
+    expect(await releaseUnusedUpload(ID), 'missing').toBe(false)
+    store[PLAN_LIST_KEY] = 'not json'
+    expect(await releaseUnusedUpload(ID), 'unreadable').toBe(false)
+    expect(fake.records.has(ID)).toBe(true)
+  })
+
+  it('ignores a bundled id without opening the database', async () => {
+    const fake = stub()
+    expect(await releaseUnusedUpload('nullius')).toBe(false)
+    expect(fake.log).toEqual([])
+  })
+
+  it('resolves false on a database error', async () => {
+    vi.stubGlobal('indexedDB', { open: () => { throw new Error('no database') } })
+    storePlan('nullius', 'N')
+    await expect(releaseUnusedUpload(ID)).resolves.toBe(false)
+  })
+
+  it('is not triggered by deleting the only plan of an upload, which leaves a fresh Plan 1', async () => {
+    const fake = stub()
+    const unsub = initAppStatePersistence()
+    useGameDataStore.setState({ status: loadedStatus(ID) })
+    const only = usePlansStore.getState().plans[0].id
+    expect(deletePlan(only)).toEqual({ type: 'ok' })
+    await new Promise(r => setTimeout(r, 10))
+    expect(plansOf(ID)).toHaveLength(1)
+    expect(fake.records.has(ID)).toBe(true)
+    unsub()
   })
 })
 
@@ -1277,7 +1322,7 @@ describe('multiple tabs', () => {
       unsub = restart(unsub)
       useGameDataStore.setState({ status: loadedStatus('custom:x') })
       const id = activeId()
-      removeCustomPlans()
+      removeUploadElsewhere('custom:x')
       const before = store[PLAN_LIST_KEY]
       expect(createPlan()).toEqual({ type: 'ok' })
       useBlockStore.setState({ blocks: [makeEmptyBlock('Edited')] })
@@ -1560,7 +1605,7 @@ describe('review hardening', () => {
   it('R1: plans of an upload another tab removed are not written back when this tab then picks another data set', () => {
     load(UP)
     createPlan()
-    removeCustomPlans() // Another tab picked a bundled data set.
+    removeUploadElsewhere(UP) // Another tab deleted the upload with its last plan.
     renamePlan(plans()[0].id, 'Renamed')
     expect(storedList().plans.some(p => p.dataSet === UP)).toBe(false)
     load('nullius')

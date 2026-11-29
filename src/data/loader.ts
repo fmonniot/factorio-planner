@@ -1,4 +1,4 @@
-import { GameDataSchema, AppStateSchema, PlanIndexSchema, LegacyPlanIndexSchema, PlanDataSetStampSchema } from './schema'
+import { GameDataSchema, ModSetOnlySchema, AppStateSchema, PlanIndexSchema, LegacyPlanIndexSchema, PlanDataSetStampSchema } from './schema'
 import type { GameData, AppState, PlanIndex, LegacyPlanIndex, PlanDataSetStamp } from './schema'
 
 export class GameDataLoadError extends Error {
@@ -114,4 +114,9 @@ export function parseLegacyPlanIndex(raw: unknown): LegacyPlanIndex {
 export function loadAppStateFromJson(json: string): AppState {
   const raw: unknown = JSON.parse(json)
   return parseAppState(raw)
+}
+
+/** The mod set of a game-data file, without validating the rest of it. Throws when the file has none. */
+export function parseModSet(json: string): Record<string, string> {
+  return ModSetOnlySchema.parse(JSON.parse(json)).modSet
 }

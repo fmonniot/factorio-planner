@@ -46,6 +46,13 @@ export function customDisplayName(sourceId: string): string | null {
   return filename === null ? null : filename.replace(FINGERPRINT_RE, '')
 }
 
+/** The 8 hex digits of a custom source id's mod set fingerprint, or null when it has none. */
+export function customFingerprint(sourceId: string): string | null {
+  if (!isCustomSourceId(sourceId)) return null
+  const m = FINGERPRINT_RE.exec(sourceId)
+  return m === null ? null : m[0].slice(1)
+}
+
 /**
  * Source id under which a loaded custom data set is stored: the selector's id
  * plus a short fingerprint of its mod set, so two uploads that share a file
@@ -105,24 +112,6 @@ export function legacyPlanKeyPrefix(sourceId: string): string {
 /** Key of one saved plan of a data set in the old layout. */
 export function legacyPlanKey(sourceId: string, planId: string): string {
   return legacyPlanKeyPrefix(sourceId) + planId
-}
-
-/** Prefixes shared by the storage keys of all custom-upload plans. */
-export const CUSTOM_LEGACY_PLAN_KEY_PREFIX = legacyPlanStorageKey(CUSTOM_PREFIX)
-export const CUSTOM_PLAN_INDEX_KEY_PREFIX = legacyPlanIndexKey(CUSTOM_PREFIX)
-export const CUSTOM_PLAN_KEY_PREFIX = PLAN_KEY_PREFIX + CUSTOM_PREFIX
-
-/**
- * Whether `key` is one of the old-layout plan storage keys of `sourceId`: its
- * single plan, its index (or a `:corrupt` copy of either), or one of its plans
- * (or a `:corrupt` copy). Exact matching, so an upload whose file name merely starts
- * like another's is not mistaken for it.
- */
-export function isStorageKeyOf(key: string, sourceId: string): boolean {
-  const bare = key.endsWith(CORRUPT_SUFFIX) ? key.slice(0, -CORRUPT_SUFFIX.length) : key
-  return bare === legacyPlanStorageKey(sourceId)
-    || bare === legacyPlanIndexKey(sourceId)
-    || key.startsWith(legacyPlanKeyPrefix(sourceId))
 }
 
 /** An old-layout plan storage key, classified; `sourceId` is normalised. */

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  normalizeDatasetId, legacyPlanStorageKey, legacyPlanIndexKey, legacyPlanKey, legacyPlanKeyPrefix, planKey, isStorageKeyOf,
-  isSameDataSet, customDisplayName, parseLegacyPlanStorageKey, PLAN_KEY_PREFIX, PLAN_LIST_KEY,
+  normalizeDatasetId, legacyPlanStorageKey, legacyPlanIndexKey, legacyPlanKey, legacyPlanKeyPrefix, planKey,
+  isSameDataSet, customDisplayName, customFingerprint, parseLegacyPlanStorageKey, PLAN_KEY_PREFIX, PLAN_LIST_KEY,
 } from './sourceId'
 
 describe('normalizeDatasetId', () => {
@@ -41,23 +41,6 @@ describe('plan storage keys', () => {
   })
 })
 
-describe('isStorageKeyOf', () => {
-  it('matches the old-layout single, index and plan keys of a data set, with :corrupt copies', () => {
-    const id = 'custom:a.json#1'
-    for (const key of [legacyPlanStorageKey(id), legacyPlanIndexKey(id), legacyPlanKey(id, 'p'), legacyPlanKey(id, 'p') + ':corrupt', legacyPlanIndexKey(id) + ':corrupt']) {
-      expect(isStorageKeyOf(key, id), key).toBe(true)
-    }
-  })
-
-  it('does not match an upload whose name only starts like it', () => {
-    const id = 'custom:a.json#1'
-    const other = 'custom:a.json#12'
-    for (const key of [legacyPlanStorageKey(other), legacyPlanIndexKey(other), legacyPlanKey(other, 'p'), legacyPlanStorageKey(other) + ':corrupt']) {
-      expect(isStorageKeyOf(key, id), key).toBe(false)
-    }
-  })
-})
-
 describe('parseLegacyPlanStorageKey', () => {
   it('classifies each kind of old key, with its :corrupt copy', () => {
     expect(parseLegacyPlanStorageKey('factorio-planner:app-state:nullius')).toEqual({ kind: 'single', sourceId: 'nullius' })
@@ -82,6 +65,17 @@ describe('parseLegacyPlanStorageKey', () => {
       'factorio-planner:plan:3f2c', 'factorio-planner:plan:3f2c:corrupt', 'factorio-planner:plans', 'factorio-planner:plans:corrupt',
       'factorio-planner:app-state:nullius:corrupt', 'factorio-planner:app-state', 'factorio-planner:plan:nullius/', 'factorio-planner:game-data-source', 'x',
     ]) expect(parseLegacyPlanStorageKey(key), key).toBeNull()
+  })
+})
+
+describe('customFingerprint', () => {
+  it('returns the 8 hex digits after the hash', () => {
+    expect(customFingerprint('custom:a#0000000a')).toBe('0000000a')
+  })
+
+  it('is null for a bundled id and for an upload id without a fingerprint', () => {
+    expect(customFingerprint('nullius')).toBeNull()
+    expect(customFingerprint('custom:a')).toBeNull()
   })
 })
 

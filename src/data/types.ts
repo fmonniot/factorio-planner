@@ -19,6 +19,7 @@ export type {
   TechnologyCost,
   ResearchTrigger,
   GameData,
+  StoredUpload,
   DataSetInfo,
   ModuleConfig,
   BeaconConfig,

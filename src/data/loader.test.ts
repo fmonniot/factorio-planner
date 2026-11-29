@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import {
   parseGameData,
+  parseModSet,
   loadGameDataFromJson,
   parseAppState,
   parsePlanIndex,
@@ -1570,5 +1571,12 @@ describe('parseAppState — one product per item', () => {
     const state = load([blockJson('T', { inputConnections }), blockJson('S', { products: [iron('a', 1), iron('b', 2)] })])
     expect(state.blocks[0].inputConnections).toEqual(inputConnections)
     expect(state.blocks[1].products).toEqual([iron('a', 3)])
+  })
+})
+
+describe('parseModSet', () => {
+  it('reads the same mod set as the full load, so a migrated upload keeps the id plans use', () => {
+    const json = readFileSync('public/data/kompetenz-seablock/game-data.json', 'utf8')
+    expect(parseModSet(json)).toEqual(loadGameDataFromJson(json).modSet)
   })
 })

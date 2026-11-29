@@ -1,69 +1,15 @@
 import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
-import { selectDataset, expectDataset } from './support/appMenu'
-import { PLAN_LIST_KEY } from '../src/store/sourceId'
+import { selectDataset, expectDataset, openAppMenu, closeAppMenu, appMenu, menuTrigger } from './support/appMenu'
+import { renameActivePlan, planNames } from './support/planMenu'
+import {
+  clearUploads, seedUpload, seedLegacyUpload, storedUploads, uploadFile, nulliusJson, withVersion, withExtraMod,
+} from './support/uploads'
+import { PLAN_LIST_KEY, planKey, customPlanSourceId } from '../src/store/sourceId'
 
 const GAME_DATA_PATH = path.resolve('public/data/nullius/game-data.json')
 const STORAGE_KEY = 'factorio-planner:game-data-source'
-const IDB_NAME = 'factorio-planner'
-const IDB_STORE = 'game-data'
-const IDB_KEY = 'custom'
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-async function clearStorage(page: Page) {
-  await page.evaluate(({ idbName, idbStore, idbKey }) => {
-    localStorage.clear()
-    return new Promise<void>((resolve, reject) => {
-      const req = indexedDB.open(idbName, 1)
-      req.onupgradeneeded = () => req.result.createObjectStore(idbStore)
-      req.onsuccess = () => {
-        const db = req.result
-        const tx = db.transaction(idbStore, 'readwrite')
-        tx.objectStore(idbStore).delete(idbKey)
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error)
-      }
-      req.onerror = () => reject(req.error)
-    })
-  }, { idbName: IDB_NAME, idbStore: IDB_STORE, idbKey: IDB_KEY })
-}
-
-async function seedIndexedDB(page: Page, json: string, filename: string) {
-  await page.evaluate(({ idbName, idbStore, idbKey, json, filename }) => {
-    return new Promise<void>((resolve, reject) => {
-      const req = indexedDB.open(idbName, 1)
-      req.onupgradeneeded = () => req.result.createObjectStore(idbStore)
-      req.onsuccess = () => {
-        const db = req.result
-        const tx = db.transaction(idbStore, 'readwrite')
-        tx.objectStore(idbStore).put({ json, filename }, idbKey)
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error)
-      }
-      req.onerror = () => reject(req.error)
-    })
-  }, { idbName: IDB_NAME, idbStore: IDB_STORE, idbKey: IDB_KEY, json, filename })
-}
-
-async function getIndexedDBEntry(page: Page): Promise<{ json: string; filename: string } | null> {
-  return page.evaluate(({ idbName, idbStore, idbKey }) => {
-    return new Promise<{ json: string; filename: string } | null>((resolve, reject) => {
-      const req = indexedDB.open(idbName, 1)
-      req.onupgradeneeded = () => req.result.createObjectStore(idbStore)
-      req.onsuccess = () => {
-        const db = req.result
-        const tx = db.transaction(idbStore, 'readonly')
-        const getReq = tx.objectStore(idbStore).get(idbKey)
-        getReq.onsuccess = () => resolve(getReq.result ?? null)
-        getReq.onerror = () => reject(getReq.error)
-      }
-      req.onerror = () => reject(req.error)
-    })
-  }, { idbName: IDB_NAME, idbStore: IDB_STORE, idbKey: IDB_KEY })
-}
+const FILENAME = path.basename(GAME_DATA_PATH)
 
 const mainHint = (page: Page, text: string) =>
   page.getByText(text)
@@ -76,7 +22,8 @@ test.describe('game data source selector', () => {
   // Each test starts with a clean slate.
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-    await clearStorage(page)
+    await page.evaluate(() => localStorage.clear())
+    await clearUploads(page)
     await page.reload()
   })
 
@@ -117,49 +64,109 @@ test.describe('game data source selector', () => {
     expect(stored).toBe('kompetenz-seablock')
   })
 
-  test('upload custom file — select shows filename, saved to IndexedDB', async ({ page }) => {
-    const fileInput = page.locator('input[type="file"]')
-    await fileInput.setInputFiles(GAME_DATA_PATH)
-    const filename = path.basename(GAME_DATA_PATH)
+  test('upload custom file — the menu shows its name, it is saved to IndexedDB under its source id', async ({ page }) => {
+    await page.locator('input[type="file"]').setInputFiles(GAME_DATA_PATH)
     await expect(mainHint(page, 'Load game data to begin')).not.toBeVisible({ timeout: 10000 })
-    await expectDataset(page, filename)
-    const entry = await getIndexedDBEntry(page)
-    expect(entry).not.toBeNull()
-    expect(entry?.filename).toBe(filename)
+    await expectDataset(page, FILENAME)
+    const stored = await storedUploads(page)
+    expect(stored).toHaveLength(1)
+    expect(stored[0].id).toMatch(/^custom:game-data\.json#[0-9a-f]{8}$/)
+    expect(stored[0].filename).toBe(FILENAME)
   })
 
-  test('reload with custom file in IndexedDB — auto-loads, select shows filename', async ({ page }) => {
-    // Read the game data file content to seed IndexedDB.
-    const fs = await import('fs/promises')
-    const json = await fs.readFile(GAME_DATA_PATH, 'utf-8')
-    const filename = path.basename(GAME_DATA_PATH)
-    await seedIndexedDB(page, json, filename)
+  test('reload with a stored upload — auto-loads it, the menu checks it', async ({ page }) => {
+    const json = nulliusJson()
+    await seedUpload(page, customPlanSourceId(FILENAME, JSON.parse(json).modSet), json, FILENAME)
     await page.reload()
     await expect(mainHint(page, 'Load game data to begin')).not.toBeVisible({ timeout: 10000 })
-    await expectDataset(page, filename)
+    await expectDataset(page, FILENAME)
   })
 
-  test('switch from custom to Nullius — clears IndexedDB, writes localStorage', async ({ page }) => {
-    // Seed IndexedDB with a custom entry, then navigate.
-    const fs = await import('fs/promises')
-    const json = await fs.readFile(GAME_DATA_PATH, 'utf-8')
-    const filename = path.basename(GAME_DATA_PATH)
-    await seedIndexedDB(page, json, filename)
+  test('a version 1 entry is migrated and keeps its plan', async ({ page }) => {
+    const json = nulliusJson()
+    const id = customPlanSourceId(FILENAME, JSON.parse(json).modSet)
+    await seedLegacyUpload(page, json, FILENAME)
+    await page.evaluate(({ listKey, key, id }) => {
+      const now = new Date().toISOString()
+      localStorage.setItem(listKey, JSON.stringify({ lastPlanId: 'legacy', plans: [{ id: 'legacy', name: 'Legacy plan', dataSet: id, updatedAt: now }] }))
+      localStorage.setItem(key, JSON.stringify({ blocks: [], activeBlockId: null }))
+    }, { listKey: PLAN_LIST_KEY, key: planKey('legacy'), id })
     await page.reload()
     await expect(mainHint(page, 'Load game data to begin')).not.toBeVisible({ timeout: 10000 })
-    await expectDataset(page, filename)
+    await expectDataset(page, FILENAME)
+    await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Legacy plan')
+    const stored = await storedUploads(page)
+    expect(stored.map(r => r.id)).toEqual([id])
+  })
 
-    // Now switch to Nullius.
+  test('switching to Nullius keeps the upload and its plan, and it can be picked again', async ({ page }) => {
+    await uploadFile(page, 'mine.json', nulliusJson())
+    await expectDataset(page, 'mine.json')
+    await renameActivePlan(page, 'Mine plan')
     await selectDataset(page, 'Nullius')
-
-    const entry = await getIndexedDBEntry(page)
-    expect(entry).toBeNull()
-    const stored = await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)
-    expect(stored).toBe('nullius')
-    const planDataSets = await page.evaluate((key) => {
+    expect(await storedUploads(page)).toHaveLength(1)
+    expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toBe('nullius')
+    const dataSets = await page.evaluate((key) => {
       const list = JSON.parse(localStorage.getItem(key) ?? '{"plans":[]}') as { plans: { dataSet: string | null }[] }
       return list.plans.map(p => p.dataSet)
     }, PLAN_LIST_KEY)
-    expect(planDataSets.filter(d => d?.startsWith('custom:'))).toEqual([])
+    expect(dataSets.filter(d => d?.startsWith('custom:'))).toHaveLength(1)
+    const menu = await openAppMenu(page)
+    const item = menu.getByRole('menuitemradio', { name: 'mine.json', exact: true })
+    await expect(item).toHaveAttribute('aria-checked', 'false')
+    await item.click()
+    await expectDataset(page, 'mine.json')
+    await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Mine plan')
+  })
+
+  test('two uploads keep one plan each and are listed side by side', async ({ page }) => {
+    const json = nulliusJson()
+    await uploadFile(page, 'a.json', json)
+    await expectDataset(page, 'a.json')
+    await renameActivePlan(page, 'Plan A')
+    await uploadFile(page, 'b.json', json)
+    await expectDataset(page, 'b.json')
+    await renameActivePlan(page, 'Plan B')
+
+    await page.reload()
+    await expect(mainHint(page, 'Load game data to begin')).not.toBeVisible({ timeout: 10000 })
+    await expectDataset(page, 'b.json')
+    await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Plan B')
+    const menu = await openAppMenu(page)
+    const radios = await menu.getByRole('group', { name: 'Game data' }).getByRole('menuitemradio').evaluateAll(els => els.map(e => e.getAttribute('aria-label')))
+    expect(radios).toEqual(['Nullius', 'Seablock', 'a.json', 'b.json'])
+
+    await menu.getByRole('menuitemradio', { name: 'a.json', exact: true }).click()
+    await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Plan A')
+    await expectDataset(page, 'a.json')
+    expect(await planNames(page)).toEqual(['Plan A'])
+    await (await openAppMenu(page)).getByRole('menuitemradio', { name: 'b.json', exact: true }).click()
+    await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Plan B')
+    expect(await storedUploads(page)).toHaveLength(2)
+  })
+
+  test('uploading the same name and mod set replaces the content for its plans', async ({ page }) => {
+    const json = nulliusJson()
+    await uploadFile(page, FILENAME, json)
+    await expectDataset(page, FILENAME)
+    await renameActivePlan(page, 'Kept plan')
+    await uploadFile(page, FILENAME, withVersion(json, '9.9.9'))
+    await expect.poll(async () => (await storedUploads(page)).map(r => JSON.parse(r.json).factorioVersion)).toEqual(['9.9.9'])
+    await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Kept plan')
+    expect(await planNames(page)).toEqual(['Kept plan'])
+    const menu = await openAppMenu(page)
+    await expect(menu.getByText(/^Factorio 9\.9\.9/)).toBeVisible()
+    await closeAppMenu(page)
+  })
+
+  test('the same name with another mod set is a second upload, told apart by a fingerprint', async ({ page }) => {
+    const json = nulliusJson()
+    await uploadFile(page, FILENAME, json)
+    await expectDataset(page, FILENAME)
+    await uploadFile(page, FILENAME, withExtraMod(json, 'extra-mod'))
+    await expect.poll(async () => (await storedUploads(page)).length).toBe(2)
+    const menu = await openAppMenu(page)
+    await expect(menu.getByRole('menuitemradio', { name: /^game-data\.json \([0-9a-f]{8}\)$/ })).toHaveCount(2)
+    await expect(appMenu(page)).toBeVisible()
   })
 })

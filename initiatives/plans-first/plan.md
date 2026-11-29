@@ -79,11 +79,11 @@ Each phase is one pull request, with its spec, README and e2e updates.
 
 ### Phase 2 — several uploads
 
-- [ ] IndexedDB helpers move out of `WorkspaceMenu.tsx` into a store module; the store is keyed by source id (database version 2, re-keying `custom`).
-- [ ] `removeCustomPlans` goes away: uploading a file adds an upload, it does not replace the others. An upload is deleted with the last plan using it, rechecked against the stored list so another tab's new plan is not orphaned.
-- [ ] Re-uploading a file with an existing source id replaces its content.
-- [ ] The Game data group lists every stored upload.
-- [ ] Specs: ui.md "Game data set" (the "Only one upload exists at a time" paragraph goes), data-model.md.
+- [x] IndexedDB helpers move out of `WorkspaceMenu.tsx` into a store module; the store is keyed by source id (database version 2, re-keying `custom`).
+- [x] `removeCustomPlans` goes away: uploading a file adds an upload, it does not replace the others. An upload is deleted with the last plan using it, rechecked against the stored list so another tab's new plan is not orphaned.
+- [x] Re-uploading a file with an existing source id replaces its content.
+- [x] The Game data group lists every stored upload.
+- [x] Specs: ui.md "Game data set" (the "Only one upload exists at a time" paragraph goes), data-model.md.
 
 ### Phase 3 — the plan loads its game data
 
