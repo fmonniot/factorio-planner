@@ -17,6 +17,8 @@ interface PlanSection {
   renderItems: (close: (returnFocus: boolean) => void) => ReactNode
   /** New / rename / delete / error modals; render them outside the panel, which unmounts on close. */
   dialogs: ReactNode
+  /** Shows the "Plan action failed" modal with `message`. */
+  showError: (message: string) => void
 }
 
 /**
@@ -94,5 +96,5 @@ export function usePlanSection(): PlanSection {
     )
   }
 
-  return { active: active ?? null, hasPlans: listed.length > 0, renderItems, dialogs }
+  return { active: active ?? null, hasPlans: listed.length > 0, renderItems, dialogs, showError: (message: string) => open({ kind: 'error', message }) }
 }

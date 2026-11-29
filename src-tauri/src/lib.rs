@@ -3,7 +3,8 @@ use std::thread::{self, JoinHandle};
 
 use bridge_lib::cli::Config;
 use bridge_lib::server::{BindError, Server, ShutdownHandle};
-use tauri::{Manager, RunEvent, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
 
 /// The in-game viewer's bridge running inside this process, so the planner needs no separate download.
 pub(crate) struct BridgeHost {
@@ -97,14 +98,47 @@ fn handle_exit(app: &tauri::AppHandle, event: RunEvent) {
     }
 }
 
+/// Writes the export; the error names the file and the cause, ready to show the player.
+fn write_plan(path: &std::path::Path, contents: &str) -> Result<(), String> {
+    std::fs::write(path, contents).map_err(|e| format!("Could not write {}: {e}", path.display()))
+}
+
+/// Asks where to save the export (native "Save as", suggesting `file_name` in the downloads folder, .json filter), then writes it.
+/// `Ok(None)` when the player cancels. Async because the blocking dialog must not run on the main thread (a sync command would
+/// deadlock).
+#[tauri::command]
+async fn save_plan_file(
+    window: WebviewWindow,
+    file_name: String,
+    contents: String,
+) -> Result<Option<String>, String> {
+    let mut dialog = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Export plan")
+        .set_file_name(file_name)
+        .add_filter("Factorio plan (JSON)", &["json"]);
+    if let Ok(dir) = window.path().download_dir() {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(chosen) = dialog.blocking_save_file() else {
+        return Ok(None);
+    };
+    let path = chosen.into_path().map_err(|e| e.to_string())?;
+    write_plan(&path, &contents)?;
+    Ok(Some(path.display().to_string()))
+}
+
 /// Starts the desktop app: the window declared in tauri.conf.json, showing the planner built into `dist-desktop/`, and the
 /// in-game viewer's bridge on its default ports for as long as the app is open.
 ///
 /// The window is created here rather than from the configuration so that it can carry the bridge's state before the page
-/// loads. The planner's Export plan needs no hook: wry's default download handler accepts every download and saves it to the
-/// user's downloads folder under its suggested name, on all three webviews.
+/// loads. The planner's Export plan calls the one app command, `save_plan_file`, which shows the native "Save as" dialog.
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![save_plan_file])
         .setup(|app| {
             let bridge = start_bridge(&Config::default());
             if let Bridge::Failed(error) = &bridge {
@@ -207,5 +241,23 @@ mod tests {
         if let Bridge::Running(host) = bridge {
             host.stop();
         }
+    }
+
+    #[test]
+    fn write_plan_writes_the_exact_contents() {
+        let path = std::env::temp_dir().join(format!("fp-write-plan-{}.json", std::process::id()));
+        write_plan(&path, "{\"a\": 1}\n").expect("write");
+        let read = std::fs::read_to_string(&path).expect("read back");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(read, "{\"a\": 1}\n");
+    }
+
+    #[test]
+    fn write_plan_into_a_missing_directory_names_the_path() {
+        let path = std::env::temp_dir()
+            .join(format!("fp-missing-dir-{}", std::process::id()))
+            .join("plan.json");
+        let err = write_plan(&path, "x").expect_err("directory is missing");
+        assert!(err.contains(&path.display().to_string()), "{err}");
     }
 }

@@ -500,6 +500,9 @@ describe('WorkspaceMenu plan import', () => {
   })
 })
 
+const invoke = vi.hoisted(() => vi.fn())
+vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+
 describe('WorkspaceMenu plan export', () => {
   let blobs: Blob[]
   const originalUrl = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
@@ -528,6 +531,36 @@ describe('WorkspaceMenu plan export', () => {
     expect(blobs).toHaveLength(1)
     const exported = JSON.parse(await blobs[0].text()) as { dataSet: unknown }
     expect(exported.dataSet).toEqual({ id: 'nullius', name: 'Nullius', factorioVersion: '2.0.0' })
+  })
+
+  describe('in the desktop app', () => {
+    beforeEach(() => {
+      vi.stubGlobal('__FACTORIO_PLANNER_DESKTOP__', { bridge: 'running' })
+      invoke.mockReset()
+    })
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    it('asks the app to save the file instead of downloading it', async () => {
+      invoke.mockResolvedValue(null)
+      render(<WorkspaceMenu />)
+      await openMenu()
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Export plan' }))
+      await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1))
+      const [command, args] = invoke.mock.calls[0] as [string, { fileName: string; contents: string }]
+      expect(command).toBe('save_plan_file')
+      expect(args.fileName).toMatch(/^factorio-plan-.*\.json$/)
+      expect(JSON.parse(args.contents)).toMatchObject({ dataSet: { id: 'nullius' }, blocks: expect.any(Array) })
+      expect(blobs).toHaveLength(0)
+    })
+
+    it('shows why the file could not be saved', async () => {
+      invoke.mockRejectedValue('Could not write /x/plan.json: Permission denied')
+      render(<WorkspaceMenu />)
+      await openMenu()
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Export plan' }))
+      expect(await screen.findByText('Plan action failed')).toBeInTheDocument()
+      expect(screen.getByText('Could not write /x/plan.json: Permission denied')).toBeInTheDocument()
+    })
   })
 })
 

@@ -5,7 +5,7 @@ import { normalizeDatasetId } from '../../store/sourceId'
 import { usePlanDialogs } from '../PlanDialogs'
 import { usePlanImport } from '../usePlanImport'
 import { useDataSetInfos } from '../useDataSetInfos'
-import { downloadPlanFile } from '../planFiles'
+import { savePlanFile } from '../planFiles'
 import { formatLastEdited } from './lastEdited'
 import { PencilIcon, CopyIcon, DownloadIcon, TrashIcon } from '../icons'
 
@@ -75,7 +75,7 @@ export function PlanLibrary() {
                       className={ROW_BUTTON}
                       onClick={() => {
                         const r = exportStoredPlan(p.id, bundled ? infos[bundled.id]?.factorioVersion : undefined)
-                        if (r.type === 'ok') downloadPlanFile(r.json, r.fileName)
+                        if (r.type === 'ok') void savePlanFile(r.json, r.fileName).then(s => { if (s.type === 'error') dialogs.open({ kind: 'error', message: s.message }) })
                         else dialogs.open({ kind: 'error', message: r.message })
                       }}
                     >

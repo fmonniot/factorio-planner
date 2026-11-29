@@ -124,7 +124,7 @@ describe('PlanLibrary', () => {
 
   it('exports a stored plan with the stamp of its game', async () => {
     seed([entry('b', 'Sea', 'kompetenz-seablock')])
-    const download = vi.spyOn(planFiles, 'downloadPlanFile').mockImplementation(() => {})
+    const download = vi.spyOn(planFiles, 'savePlanFile').mockResolvedValue({ type: 'ok' })
     render(<PlanLibrary />)
     await userEvent.click(within(row('Sea')).getByRole('button', { name: 'Export Sea' }))
     expect(download).toHaveBeenCalledTimes(1)
@@ -136,11 +136,19 @@ describe('PlanLibrary', () => {
   it('shows the error when a plan cannot be exported', async () => {
     seed([entry('b', 'Sea', 'kompetenz-seablock')])
     localStorage.setItem(planKey('b'), '{nope')
-    const download = vi.spyOn(planFiles, 'downloadPlanFile').mockImplementation(() => {})
+    const download = vi.spyOn(planFiles, 'savePlanFile').mockResolvedValue({ type: 'ok' })
     render(<PlanLibrary />)
     await userEvent.click(screen.getByRole('button', { name: 'Export Sea' }))
     expect(download).not.toHaveBeenCalled()
     expect(await screen.findByText("This plan's content cannot be read.")).toBeInTheDocument()
+  })
+
+  it('shows the error when the file cannot be saved', async () => {
+    seed([entry('b', 'Sea', 'kompetenz-seablock')])
+    vi.spyOn(planFiles, 'savePlanFile').mockResolvedValue({ type: 'error', message: 'Could not write /x: Permission denied' })
+    render(<PlanLibrary />)
+    await userEvent.click(screen.getByRole('button', { name: 'Export Sea' }))
+    expect(await screen.findByText('Could not write /x: Permission denied')).toBeInTheDocument()
   })
 
   it('closes a rename dialog whose plan another tab deleted', async () => {
