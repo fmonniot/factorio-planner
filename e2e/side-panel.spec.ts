@@ -23,7 +23,6 @@ function rootNode(plan: unknown): PlanNode {
 
 test.beforeEach(async ({ page }) => {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(row(page, ROOT_ELEC)).toBeVisible({ timeout: 10000 })
 })
 

@@ -81,7 +81,6 @@ test.beforeEach(async ({ page }, testInfo) => {
   fs.mkdirSync(path.dirname(fixture), { recursive: true })
   fs.writeFileSync(fixture, JSON.stringify(buildPlan()))
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(rowOf(page, R_ROOT)).toBeVisible({ timeout: 10000 })
 })
 

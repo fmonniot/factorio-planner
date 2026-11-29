@@ -4,6 +4,7 @@ import { badgeFor, canSend, notices, type BadgeTone } from '../viewer/connection
 import { desktopHost } from '../viewer/desktop'
 import { DEFAULT_BRIDGE_URL } from '../viewer/protocol'
 import { troubleshootSteps } from '../viewer/troubleshoot'
+import { usePlansStore } from '../store/plansStore'
 import { setViewerAutoSend, useViewerState, viewer } from '../viewer/viewer'
 import { CheckIcon, PlugIcon, XIcon } from './icons'
 import { SubmenuItem } from './MenuButton'
@@ -117,7 +118,8 @@ function ViewerFlyout({ onTroubleshoot }: { onTroubleshoot: () => void }) {
   const badge = badgeFor(state, desktopHost)
   const on = state.phase !== 'off'
   const messages = notices(state)
-  const sendable = canSend(state) && !!state.plan
+  const planOpen = usePlansStore(s => s.activePlanId !== null)
+  const sendable = canSend(state) && !!state.plan && planOpen
   const needsHelp = badge.tone === 'warn' || badge.tone === 'error'
 
   return (
@@ -168,7 +170,7 @@ function ViewerFlyout({ onTroubleshoot }: { onTroubleshoot: () => void }) {
             >
               Send to Factorio
             </button>
-            {!sendable && <span className="text-[11px] text-gray-400 text-center">Available once the game is connected</span>}
+            {!sendable && <span className="text-[11px] text-gray-400 text-center">{planOpen ? 'Available once the game is connected' : 'Open a plan to send it'}</span>}
           </div>
         </>
       )}

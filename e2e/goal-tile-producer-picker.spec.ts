@@ -11,7 +11,6 @@ import { detail, selectSlot } from './support/summary'
 const FIXTURE = path.resolve('e2e/fixtures/byproduct-add-consumer.json')
 
 async function waitForRows(page: Page) {
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
 }
 

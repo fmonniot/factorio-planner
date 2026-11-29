@@ -6,7 +6,6 @@ const FIXTURE = path.resolve('e2e/fixtures/separate-area.json')
 
 test('the table has the redesigned column order, a power cell per row and chevron buttons on groups', async ({ page }) => {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
 
   const headers = await page.locator('main table thead th').allInnerTexts()

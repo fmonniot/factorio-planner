@@ -1,12 +1,11 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { uploadGameData } from './support/uploads'
 
 const GAME_DATA_PATH = path.resolve('public/data/nullius/game-data.json')
 
 async function loadGameData(page: import('@playwright/test').Page) {
-  const fileInput = page.locator('input[type="file"]')
-  await fileInput.setInputFiles(GAME_DATA_PATH)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
+  await uploadGameData(page, GAME_DATA_PATH)
 }
 
 test.describe('Item picker (goal)', () => {

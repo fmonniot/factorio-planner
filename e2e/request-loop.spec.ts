@@ -15,7 +15,6 @@ const WASTE_CONNECTION_ID = 'cccc0003-c000-0000-0000-000000000001'
 test.describe('cycles of requests', () => {
   test.beforeEach(async ({ page }) => {
     await loadPlanFixture(page, FIXTURE, 'kompetenz-seablock')
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     await expect(page.getByTestId('table-toolbar').getByRole('button', { name: /warning/ })).toBeVisible({ timeout: 15000 })
   })
 

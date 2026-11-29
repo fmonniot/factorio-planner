@@ -26,7 +26,6 @@ const L_ID = 'cccc0005-0000-0000-0000-000000000001'
 
 async function load(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
   for (const name of ['Line L', 'Line B']) {
     await page.getByRole('button', { name: new RegExp(`^(Expand|Collapse) ${name}$`) }).click()

@@ -8,7 +8,6 @@ const FIXTURE = path.resolve('e2e/fixtures/block-connection.json')
 
 test('duplicating a block copies its goal and solves the copy', async ({ page }) => {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   const plateTile = slot(page, 'Ingredients', 'Iron plate')
   const rodTile = slot(page, 'Ingredients', 'Iron rod')
   await expect(plateTile).toBeVisible({ timeout: 10000 })

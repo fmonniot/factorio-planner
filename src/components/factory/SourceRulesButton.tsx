@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { Block, GameData } from '../../data/types'
 import { areaName as areaNameOf } from '../../data/subPlanTree'
 import { useBlockStore, selectActiveBlock } from '../../store/blockStore'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
+import { useGameData } from '../../store/gameDataStore'
 import { useUiStore } from '../../store/uiStore'
 import { Icon } from '../Icon'
 import { LEFTOVER_SWITCH, ruleLabel } from './itemSourcing'
@@ -106,7 +106,7 @@ function RuleEntry({ rule, block, gameData, expanded, onToggle, onRemove }: {
 export function SourceRulesButton() {
   const block = useBlockStore(selectActiveBlock)
   const blocks = useBlockStore(s => s.blocks)
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const removeRule = useRemoveSourceRule()
   const panelId = useId()
   const titleId = useId()
@@ -117,7 +117,7 @@ export function SourceRulesButton() {
   const [expanded, setExpanded] = useState<SourceRulePart | null>(null)
 
   const rules = useMemo(
-    () => (block && gameData ? sourceRules(block, gameData, new Set(blocks.map(b => b.id))) : []),
+    () => (block ? sourceRules(block, gameData, new Set(blocks.map(b => b.id))) : []),
     [block, blocks, gameData],
   )
   // Changing the rule in the expanded control keeps it open on the item's rule that is there now (its first one).
@@ -189,7 +189,7 @@ export function SourceRulesButton() {
     pane.focus()
   })
 
-  if (!gameData || !block || rules.length === 0) return null
+  if (!block || rules.length === 0) return null
 
   return (
     <>

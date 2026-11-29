@@ -8,7 +8,6 @@ import { loadPlanFixture } from './support/loadPlan'
  */
 test('right-click menu pins, dismisses with Escape and removes a recipe', async ({ page }) => {
   await loadPlanFixture(page, path.resolve('e2e/fixtures/pin-recipe-not-working.json'))
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
   const row = page.locator('main table tbody tr')
     .filter({ has: page.locator('[data-testid="recipe-name"][data-tip="Saline electrolysis"]') }).first()
@@ -40,7 +39,6 @@ test('right-click menu pins, dismisses with Escape and removes a recipe', async 
 
 test('the right-click menu is walked with the arrow keys, Enter runs the focused action and Tab closes it', async ({ page }) => {
   await loadPlanFixture(page, path.resolve('e2e/fixtures/pin-recipe-not-working.json'))
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
   const row = page.locator('main table tbody tr')
     .filter({ has: page.locator('[data-testid="recipe-name"][data-tip="Saline electrolysis"]') }).first()

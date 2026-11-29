@@ -68,6 +68,7 @@ const select = (nodeId: string, blockId = block.id) => useUiStore.setState({ sel
 const selected = () => useUiStore.getState().selectedRow
 
 beforeEach(() => {
+  useGameDataStore.setState({ status: { type: 'loaded', gameData: gd, sourceId: 'test' } })
   useUiStore.setState({ selectedRow: null, panelHighlight: null, ingredientSlotRequest: null, comesFromPopover: null, rateUnit: 'min' })
   useSolverStore.setState({ lastResults: {}, flows: [] })
 })

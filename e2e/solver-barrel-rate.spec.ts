@@ -14,7 +14,6 @@ test('solver does not produce astronomical rates when the same recipe appears tw
   await loadPlanFixture(page, path.resolve('e2e/fixtures/barrel-rate-regression.json'))
 
   // Wait for game data to load.
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
   // Wait for at least one recipe row to appear in the production table.
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 5000 })

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { useGameDataStore, selectGameData } from '../store/gameDataStore'
+import { useGameData } from '../store/gameDataStore'
 import { useBlockStore } from '../store/blockStore'
 import { hasTechnologies } from '../data/horizon'
 import { IconButton } from './IconButton'
@@ -83,14 +83,14 @@ function HorizonTargetsPopover({ gameData, onClose, onEdit, ignoreRef }: {
 // ---------------------------------------------------------------------------
 
 export function HorizonButton() {
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const targets = useBlockStore(s => s.horizonTechnologyIds)
   const [popoverOpen, setPopoverOpen] = useState(false)
   const [treeOpen, setTreeOpen] = useState(false)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
 
-  if (!gameData || !hasTechnologies(gameData)) return null
+  if (!hasTechnologies(gameData)) return null
 
   const valid = targets.filter(id => gameData.technologies[id])
   const label =

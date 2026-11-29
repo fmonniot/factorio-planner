@@ -19,7 +19,6 @@ function parsePower(text: string): { kw: number; err: number } {
 
 test('the toolbar totals the power of the rows', async ({ page }) => {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
   const total = page.getByTestId('block-power-total')
   await expect(total).toBeVisible({ timeout: 20000 })

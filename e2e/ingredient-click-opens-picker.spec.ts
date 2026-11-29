@@ -9,7 +9,6 @@ test.describe('Click ingredient → recipe picker filtered to producers', () => 
     // Load a fixture with a configured goal so the solver runs and ingredient
     // tiles show up in the rows.
     await loadPlanFixture(page, SURPLUS_FIXTURE)
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
 
     // Ingredient tiles render as buttons with title "<Name> — Find producer recipe".

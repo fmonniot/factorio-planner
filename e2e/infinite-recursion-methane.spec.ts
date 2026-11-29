@@ -11,7 +11,6 @@ test('production table renders without stack overflow when recipes form a cycle'
   await loadPlanFixture(page, path.resolve('e2e/fixtures/infinite-recursion-methane.json'))
 
   // Wait for game data to load.
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
   // No solver error should be shown.
   await expect(page.locator('main').getByText(/Solver error:/)).not.toBeVisible()

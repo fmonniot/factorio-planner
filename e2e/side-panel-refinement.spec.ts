@@ -16,7 +16,6 @@ const backdrop = (page: Page) => page.getByTestId('side-panel-backdrop')
 
 async function load(page: Page, fixture: string): Promise<void> {
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
 }
 

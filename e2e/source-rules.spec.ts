@@ -32,7 +32,6 @@ async function setup(page: Page, testInfo: TestInfo, patch: AcidPatch) {
   const file = testInfo.outputPath('plan.json')
   fs.writeFileSync(file, JSON.stringify(plan))
   await loadPlanFixture(page, file)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(pane(page, 'Ingredients').getByTestId('summary-slot').first()).toBeVisible({ timeout: 10000 })
 }
 

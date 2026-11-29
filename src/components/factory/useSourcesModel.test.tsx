@@ -110,11 +110,4 @@ describe('useSourcesModel', () => {
     expect(v.model.need).toBe(30)
     expect(useUiStore.getState().sourcesSides['main:plate']).toBe('above')
   })
-
-  it('returns nothing without game data, and still remembers the side', () => {
-    useGameDataStore.setState({ status: { type: 'idle' } as never })
-    const v = renderHook(() => useSourcesModel('plate', undefined)).result.current
-    expect(v).toBeUndefined()
-    expect(useUiStore.getState().sourcesSides['main:plate']).toBe('above')
-  })
 })

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { WorkspaceMenu } from './WorkspaceMenu'
 import { useGameDataStore } from '../store/gameDataStore'
@@ -32,7 +32,7 @@ function activate() {
   void createPlanFor('nullius')
 }
 
-const trigger = () => screen.getByRole('button', { name: /^(Plan: |Choose game data)/ })
+const trigger = () => screen.getByRole('button', { name: /^(Plan: |All plans)/ })
 const openMenu = () => userEvent.click(trigger())
 const planNames = () => usePlansStore.getState().plans.map(p => p.name)
 
@@ -44,9 +44,9 @@ describe('Plans section of the workspace menu', () => {
     expect(screen.queryByRole('menuitem', { name: 'New plan' })).not.toBeInTheDocument()
   })
 
-  it('keeps the trigger enabled and disables the other tiles while game data is loading, New stays enabled', async () => {
+  it('keeps the trigger enabled and disables the other tiles while the plan opens, New stays enabled', async () => {
     activate()
-    useGameDataStore.setState({ status: { type: 'loading' } })
+    usePlansStore.setState({ opening: { type: 'loading', planId: usePlansStore.getState().plans[0].id, dataSet: 'nullius' } })
     render(<WorkspaceMenu />)
     const loadingTrigger = screen.getByRole('button', { name: 'Plan: Plan 1, loading' })
     expect(loadingTrigger).toBeEnabled()
@@ -69,7 +69,7 @@ describe('Plans section of the workspace menu', () => {
     render(<WorkspaceMenu />)
     await openMenu()
     const names = Array.from(screen.getByRole('menu').querySelectorAll('[role^="menuitem"]')).map(el => el.getAttribute('aria-label') ?? el.textContent?.replace('✓', '').trim())
-    expect(names.slice(0, 5)).toEqual(['Plan 1', 'New plan', 'Rename plan', 'Duplicate plan', 'Delete plan'])
+    expect(names.slice(0, 6)).toEqual(['Plan 1', 'All plans', 'New plan', 'Rename plan', 'Duplicate plan', 'Delete plan'])
     expect(screen.getByRole('menuitemradio', { name: 'Plan 1' })).toHaveAttribute('aria-checked', 'true')
   })
 
@@ -84,12 +84,12 @@ describe('Plans section of the workspace menu', () => {
 
   it('calls openPlan for the clicked plan, and shows the message of a refused one', async () => {
     activate()
-    vi.spyOn(persistence, 'openPlan').mockResolvedValue({ type: 'error', message: 'That plan no longer exists.' })
+    vi.spyOn(persistence, 'openPlan').mockResolvedValue({ type: 'error', message: 'A plan is opening; try again in a moment.' })
     render(<WorkspaceMenu />)
     await openMenu()
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Plan 1' }))
     expect(persistence.openPlan).toHaveBeenCalledWith(usePlansStore.getState().plans[0].id)
-    expect(await screen.findByText('That plan no longer exists.')).toBeInTheDocument()
+    expect(await screen.findByText('A plan is opening; try again in a moment.')).toBeInTheDocument()
   })
 
   it('checks the plan being opened, and keeps New enabled while the others are disabled', async () => {
@@ -123,12 +123,12 @@ describe('Plans section of the workspace menu', () => {
       expect(radios[2]).toHaveAttribute('aria-checked', 'true')
     })
 
-    it('says an empty plan replaces the only plan only when the list has one plan', async () => {
+    it('mentions the plan library only when the open plan is the only plan', async () => {
       activate()
       render(<WorkspaceMenu />)
       await openMenu()
       await userEvent.click(screen.getByRole('menuitem', { name: 'Delete plan' }))
-      expect(screen.queryByText(/An empty plan replaces it\./)).not.toBeInTheDocument()
+      expect(screen.queryByText(/plan library/)).not.toBeInTheDocument()
     })
   })
 
@@ -179,7 +179,8 @@ describe('Plans section of the workspace menu', () => {
       await openMenu()
       await userEvent.click(screen.getByRole('menuitem', { name: 'Delete plan' }))
       expect(screen.getByRole('heading', { name: 'Delete plan "Plan 1"?' })).toBeInTheDocument()
-      expect(screen.getByText(/An empty plan replaces it\./)).toBeInTheDocument()
+      expect(screen.getByText(/Its 1 block will be lost\./)).toBeInTheDocument()
+      expect(screen.getByText(/You will be back at the plan library\./)).toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
       expect(planNames()).toEqual(['Plan 1'])
     })
@@ -203,12 +204,60 @@ describe('Plans section of the workspace menu', () => {
     const input = screen.getByRole('textbox', { name: 'Plan name' })
     await userEvent.clear(input)
     await userEvent.type(input, 'New name')
-    // The loaded game data changes under the open dialog.
-    useGameDataStore.setState({ status: { type: 'loaded', gameData: makeMenuGameData(), sourceId: 'kompetenz-seablock' } })
+    // Another plan starts opening under the open dialog.
+    usePlansStore.setState({ opening: { type: 'loading', planId: usePlansStore.getState().plans[0].id, dataSet: 'nullius' } })
     await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
-    expect(screen.getByText('The loaded game data changed; pick the file again.')).toBeInTheDocument()
+    expect(screen.getByText('A plan is opening; try again in a moment.')).toBeInTheDocument()
     expect(planNames()).toEqual(['Plan 1'])
     await userEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(screen.queryByText('The loaded game data changed; pick the file again.')).not.toBeInTheDocument()
+    expect(screen.queryByText('A plan is opening; try again in a moment.')).not.toBeInTheDocument()
+  })
+
+  it('closes a delete dialog whose plan is gone instead of following another plan', async () => {
+    activate()
+    await createPlanFor('nullius')
+    render(<WorkspaceMenu />)
+    await openMenu()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete plan' }))
+    expect(screen.getByRole('heading', { name: 'Delete plan "Plan 2"?' })).toBeInTheDocument()
+    // Another tab deleted it.
+    act(() => usePlansStore.setState({ plans: usePlansStore.getState().plans.filter(p => p.name !== 'Plan 2') }))
+    expect(screen.queryByRole('heading', { name: /^Delete plan/ })).not.toBeInTheDocument()
+  })
+
+  describe('in the plan library', () => {
+    function enterLibrary() {
+      activate()
+      persistence.openLibrary()
+    }
+
+    it('lists the plans with none checked, and offers no All plans item or plan tiles', async () => {
+      enterLibrary()
+      render(<WorkspaceMenu />)
+      await openMenu()
+      const radios = within(screen.getByRole('group', { name: 'Plans' })).getAllByRole('menuitemradio')
+      expect(radios).toHaveLength(1)
+      expect(radios[0]).toHaveAttribute('aria-checked', 'false')
+      for (const name of ['All plans', 'New plan', 'Rename plan', 'Duplicate plan', 'Delete plan']) {
+        expect(screen.queryByRole('menuitem', { name }), name).not.toBeInTheDocument()
+      }
+    })
+
+    it('opens a plan from the radio group', async () => {
+      enterLibrary()
+      render(<WorkspaceMenu />)
+      await openMenu()
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Plan 1' }))
+      expect(usePlansStore.getState().activePlanId).not.toBeNull()
+    })
+  })
+
+  it('goes to the library from the All plans item', async () => {
+    activate()
+    render(<WorkspaceMenu />)
+    await openMenu()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'All plans' }))
+    expect(usePlansStore.getState().activePlanId).toBeNull()
+    expect(screen.getByRole('button', { name: 'All plans' })).toBeInTheDocument()
   })
 })

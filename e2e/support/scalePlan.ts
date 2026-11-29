@@ -43,7 +43,6 @@ export function scalePlan(outPath: string): { path: string; blocks: LayoutBlock[
 export async function openScalePlan(page: Page, outPath: string) {
   const plan = scalePlan(outPath)
   await loadPlanFixture(page, plan.path, 'kompetenz-seablock')
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('[data-testid="block-tab"]')).toHaveCount(15, { timeout: 10000 })
   await openGraph(page)
   return plan

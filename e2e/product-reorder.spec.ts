@@ -17,7 +17,6 @@ const order = (page: Page) => slots(page).evaluateAll(els => els.map(el => (el a
 
 async function setup(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(
     detail(page, 'Products').locator(`[data-testid="summary-overview-segment"][data-key="to:${SCIENCES_ID}"]`),
   ).toBeVisible({ timeout: 20000 })

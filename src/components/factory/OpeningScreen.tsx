@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { usePlansStore, type Opening } from '../../store/plansStore'
-import { openPlan, chooseDataSetFor } from '../../store/persistence'
+import { openPlan, chooseDataSetFor, openLibrary } from '../../store/persistence'
 import { dataSetName, dataSetBadge } from '../../store/dataSets'
 import { customDisplayName } from '../../store/sourceId'
 import { uploadSourceId, saveUpload, describeUploadError, uploadMismatchReason } from '../../store/uploadStore'
@@ -25,6 +25,10 @@ function OtherPlans({ planId }: { planId: string }) {
       ))}
     </div>
   )
+}
+
+function AllPlansButton() {
+  return <button type="button" onClick={() => openLibrary()} className={BUTTON}>All plans</button>
 }
 
 function MissingUpload({ planId, dataSet }: { planId: string; dataSet: string }) {
@@ -58,6 +62,7 @@ function MissingUpload({ planId, dataSet }: { planId: string; dataSet: string })
       <input ref={inputRef} type="file" accept=".json" className="hidden" onChange={e => void handleFile(e)} />
       {message && <p role="alert" className="text-xs text-red-400 max-w-md">{message}</p>}
       <OtherPlans planId={planId} />
+      <AllPlansButton />
     </>
   )
 }
@@ -81,6 +86,7 @@ export function OpeningScreen({ opening }: { opening: Opening }) {
           <p role="alert" className="text-sm text-red-400 max-w-md whitespace-pre-wrap">{opening.message}</p>
           <button type="button" onClick={() => void openPlan(opening.planId)} className={BUTTON}>Retry</button>
           <OtherPlans planId={opening.planId} />
+          <AllPlansButton />
         </>
       )}
       {opening.type === 'missing-upload' && <MissingUpload planId={opening.planId} dataSet={opening.dataSet} />}
@@ -92,6 +98,7 @@ export function OpeningScreen({ opening }: { opening: Opening }) {
             onPick={id => void chooseDataSetFor(opening.planId, id)}
             onUploaded={id => void chooseDataSetFor(opening.planId, id, { reload: true })}
           />
+          <AllPlansButton />
         </>
       )}
     </div>

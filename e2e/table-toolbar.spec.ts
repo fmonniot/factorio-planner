@@ -7,7 +7,6 @@ const FIXTURE = path.resolve('e2e/fixtures/summary-many-items.json')
 test.describe('Table toolbar', () => {
   test.beforeEach(async ({ page }) => {
     await loadPlanFixture(page, FIXTURE)
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   })
 
   test('sits above the table and carries the block totals', async ({ page }) => {

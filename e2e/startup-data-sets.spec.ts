@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test'
 import path from 'path'
-import { selectDataset, expectDataset, expectPlanOpen, openAppMenu, closeAppMenu, menuTrigger, newPlan } from './support/appMenu'
+import { selectDataset, expectDataset, expectPlanOpen, openAppMenu, closeAppMenu, menuTrigger, newPlan, appStarted, libraryView } from './support/appMenu'
 import { renameActivePlan, planNames, switchToPlan, deleteActivePlan } from './support/planMenu'
 import {
   clearUploads, seedUpload, seedLegacyUpload, storedUploads, uploadFile, nulliusJson, withVersion, withExtraMod,
@@ -12,7 +12,6 @@ const FILENAME = path.basename(GAME_DATA_PATH)
 const SOURCE_KEY = 'factorio-planner:game-data-source'
 const T0 = '2026-01-01T00:00:00.000Z'
 
-const picker = (page: Page) => page.getByText('Load game data to begin')
 const opening = (page: Page) => page.getByTestId('plan-opening')
 
 /** Seed the plan list (plans without a body open empty) and reload, so the app starts on it. */
@@ -44,16 +43,22 @@ test.describe('startup and data sets', () => {
     await page.reload()
   })
 
-  test('first visit — shows the start screen, no plan is checked, Import is disabled', async ({ page }) => {
+  test('first visit lands on the empty library', async ({ page }) => {
+    await appStarted(page)
+    await expect(libraryView(page)).toBeVisible()
+    await expect(page.getByTestId('plan-library-empty')).toBeVisible()
+    await expect(libraryView(page).getByRole('button', { name: 'New plan', exact: true })).toBeVisible()
+    await expect(libraryView(page).getByRole('button', { name: 'Import plan…', exact: true })).toBeVisible()
+    await expect(menuTrigger(page)).toHaveAccessibleName('All plans')
     await expectDataset(page, null)
-    await expect(picker(page)).toBeVisible()
-    await expect(menuTrigger(page)).toHaveAccessibleName('Choose game data')
     const menu = await openAppMenu(page)
-    await expect(menu.getByRole('menuitem', { name: 'Import plan…' })).toBeDisabled()
+    await expect(menu.getByRole('menuitem', { name: 'Import plan…' })).toBeEnabled()
+    await expect(menu.getByRole('menuitem', { name: 'Export plan' })).toBeDisabled()
     await closeAppMenu(page)
+    expect(await page.evaluate((key) => localStorage.getItem(key), PLAN_LIST_KEY)).toBeNull()
   })
 
-  test('picking a game on the start screen makes "Plan 1" and never writes game-data-source', async ({ page }) => {
+  test('New plan on the library makes "Plan 1" and never writes game-data-source', async ({ page }) => {
     await selectDataset(page, 'Nullius')
     await expectDataset(page, 'Nullius')
     expect(await planNames(page)).toEqual(['Plan 1'])
@@ -120,7 +125,7 @@ test.describe('startup and data sets', () => {
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Plan 1')
   })
 
-  test('upload through the start screen — the plan is stored with its file under its source id', async ({ page }) => {
+  test('upload through the library — the plan is stored with its file under its source id', async ({ page }) => {
     await uploadFile(page, FILENAME, nulliusJson())
     await expectDataset(page, FILENAME)
     const stored = await storedUploads(page)
@@ -254,6 +259,19 @@ test.describe('startup and data sets', () => {
     await opening(page).getByRole('button', { name: 'Retry' }).click()
     await expectPlanOpen(page)
     await expectDataset(page, 'Seablock')
+  })
+
+  test('a failed load offers All plans, which lands on the library with every plan listed', async ({ page }) => {
+    await page.route('**/data/kompetenz-seablock/game-data.json', route => route.abort())
+    await seedList(page, [
+      { id: 'n', name: 'Iron', dataSet: 'nullius', updatedAt: '2026-01-01T00:00:00.000Z' },
+      { id: 's', name: 'Sea', dataSet: 'kompetenz-seablock', updatedAt: '2026-02-01T00:00:00.000Z' },
+    ], 's')
+    await expect(opening(page).getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 15000 })
+    await opening(page).getByRole('button', { name: 'All plans' }).click()
+    await expect(libraryView(page)).toBeVisible()
+    await expect(menuTrigger(page)).toHaveAccessibleName('All plans')
+    await expect(page.getByTestId('plan-row')).toHaveCount(2)
   })
 
   test('deleting the last plan of a second game opens the neighbour and removes the upload', async ({ page }) => {

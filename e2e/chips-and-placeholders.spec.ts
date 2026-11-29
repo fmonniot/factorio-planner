@@ -11,7 +11,6 @@ const AREAS = path.resolve('e2e/fixtures/area-matrix.json')
 async function open(page: Page, fixture: string, ...also: string[]) {
   await page.setViewportSize({ width: 1440, height: 900 })
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   // The machine chip carries data-chip-quantity too, so wait for the item chips (and whatever else the test reads) the solver renders.
   for (const sel of ['[data-variant]', ...also]) await expect(page.locator(`main table tbody tr ${sel}`).first()).toBeVisible({ timeout: 10000 })
 }

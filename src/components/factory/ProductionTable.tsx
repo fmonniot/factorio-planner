@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useBlockStore, selectActiveBlock, makeRecipeNode } from '../../store/blockStore'
 import { useSolverStore, selectBlockResult } from '../../store/solverStore'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
+import { useGameData } from '../../store/gameDataStore'
 import { RecipeRow } from './RecipeRow'
-import { DataSetPicker } from './DataSetPicker'
 import { useNarrowTable } from './useNarrowTable'
 import { useAddRecipeShortcut } from './useAddRecipeShortcut'
 import { SidePanel } from './sidePanel/SidePanel'
@@ -64,7 +63,7 @@ export function ProductionTable() {
   const columns = narrow ? NARROW_COLUMNS : COLUMNS
   const activeBlock = useBlockStore(selectActiveBlock)
   const solverResult = useSolverStore(selectBlockResult(activeBlock?.id))
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const addNode = useBlockStore(s => s.addNode)
 
   const [picker, setPicker] = useState<null | { filterByItemId?: string; consumesItemId?: string; targetSubPlanId?: string }>(null)
@@ -82,7 +81,7 @@ export function ProductionTable() {
 
   const rootPlan = activeBlock?.rootPlan
   const filter = useMemo(
-    () => (rootPlan && gameData ? filterPlan(rootPlan, gameData, query) : undefined),
+    () => (rootPlan ? filterPlan(rootPlan, gameData, query) : undefined),
     [rootPlan, gameData, query],
   )
 
@@ -133,9 +132,7 @@ export function ProductionTable() {
     if (query !== '') setQuery('')
   }
 
-  useAddRecipeShortcut(() => setPicker({}), gameData != null && activeBlock !== undefined)
-
-  if (!gameData) return <DataSetPicker />
+  useAddRecipeShortcut(() => setPicker({}), activeBlock !== undefined)
 
   return (
     <div className="flex flex-1 min-h-0 min-w-0 bg-gray-900">

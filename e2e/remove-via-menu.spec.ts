@@ -10,7 +10,6 @@ const FIXTURE = path.resolve('e2e/fixtures/byproduct-add-consumer.json')
 test.describe('Removal through right-click menus', () => {
   test.beforeEach(async ({ page }) => {
     await loadPlanFixture(page, FIXTURE)
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
   })
 

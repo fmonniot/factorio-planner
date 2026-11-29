@@ -20,7 +20,6 @@ const heading = (page: Page) => page.getByRole('heading', { name: 'Factory overv
 
 async function setup(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await page.getByRole('button', { name: 'Factory overview' }).click()
   await expect(heading(page)).toBeVisible()
 }

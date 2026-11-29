@@ -17,7 +17,6 @@ const chips = (page: Page) => page.locator('main table tbody tr [data-variant="i
 
 async function open(page: Page, fixture = FIXTURE): Promise<void> {
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 20000 })
 }
 

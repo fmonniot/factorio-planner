@@ -24,7 +24,6 @@ const matrix = (page: Page, block: string) => page.getByRole('table', { name: `A
 
 async function open(page: Page, fixture: string, firstRow: string): Promise<void> {
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(row(page, firstRow)).toBeVisible({ timeout: 10000 })
 }
 

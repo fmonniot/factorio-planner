@@ -19,7 +19,6 @@ import { slotById } from './support/summary'
 const FIXTURE = path.resolve('e2e/fixtures/nullius-ethylene-methane-v2.json')
 
 async function waitForSolver(page: import('@playwright/test').Page) {
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
 }
 

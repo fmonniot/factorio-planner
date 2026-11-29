@@ -18,7 +18,6 @@ const GRAY_800 = 'oklch(0.278 0.033 256.848)'
 
 async function openFixture(page: Page) {
   await loadPlanFixture(page, FIXTURE, 'kompetenz-seablock')
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.getByTestId('block-tab')).toHaveCount(5)
 }
 

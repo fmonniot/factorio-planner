@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { MachineCell } from './MachineCell'
 import { useBlockStore, makeEmptyBlock } from '../../store/blockStore'
+import { useGameDataStore } from '../../store/gameDataStore'
 import type { GameData, GameRecipeNode } from '../../data/types'
 
 const machine = (id: string, name: string, craftingSpeed: number, craftingCategories = ['crafting']) => ({
@@ -31,6 +32,7 @@ const gameData = {
 } as unknown as GameData
 
 beforeEach(() => {
+  useGameDataStore.setState({ status: { type: 'loaded', gameData, sourceId: 'test' } })
   const block = makeEmptyBlock('T')
   const node: GameRecipeNode = { kind: 'game-recipe', id: 'n1', recipeId: 'plate', modules: [], byproductPolicy: {} }
   useBlockStore.setState({ blocks: [{ ...block, rootPlan: { ...block.rootPlan, nodes: [node] } }], activeBlockId: block.id, history: {}, horizonTechnologyIds: [] })

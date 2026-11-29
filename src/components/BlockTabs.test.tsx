@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, createEvent, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { BlockTabs, AddBlockButton } from './BlockTabs'
+import { BlockTabs } from './BlockTabs'
 import { useBlockStore, makeEmptyBlock } from '../store/blockStore'
 import { useGameDataStore } from '../store/gameDataStore'
 import type { GameData } from '../data/types'
@@ -13,33 +13,7 @@ const tabBtn = (name: string) => document.querySelector<HTMLElement>(`[data-test
 beforeEach(() => {
   const block = makeEmptyBlock('Test')
   useBlockStore.setState({ blocks: [block], activeBlockId: block.id, history: {} })
-  useGameDataStore.setState({ status: { type: 'empty' } })
-})
-
-describe('BlockTabs editability', () => {
-  it.each([
-    ['empty', { type: 'empty' as const }],
-    ['loading', { type: 'loading' as const }],
-    ['error', { type: 'error' as const, message: 'boom' }],
-  ])('is disabled while game data is %s', (_name, status) => {
-    useGameDataStore.setState({ status })
-    render(<><BlockTabs /><AddBlockButton /></>)
-    expect(screen.getByRole('button', { name: 'Add block' }), 'add button').toBeDisabled()
-    expect(screen.getByRole('button', { name: 'All blocks' }), 'block list').toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Test' }), 'block tab').toBeDisabled()
-    expect(screen.getByTestId('block-tab'), 'not draggable').not.toHaveAttribute('draggable', 'true')
-  })
-
-  it('is enabled once game data is loaded', () => {
-    useGameDataStore.setState({
-      status: { type: 'loaded', gameData: { items: {} } as unknown as GameData, sourceId: 'test' },
-    })
-    render(<><BlockTabs /><AddBlockButton /></>)
-    expect(screen.getByRole('button', { name: 'Add block' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'All blocks' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Test' })).toBeEnabled()
-    expect(screen.getByTestId('block-tab'), 'draggable').toHaveAttribute('draggable', 'true')
-  })
+  useGameDataStore.setState({ status: { type: 'loaded', gameData: { items: {} } as unknown as GameData, sourceId: 'test' } })
 })
 
 describe('BlockTabs context menu', () => {

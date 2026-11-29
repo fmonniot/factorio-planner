@@ -41,7 +41,6 @@ const FEEDER_FIXTURE = path.resolve('e2e/fixtures/byproduct-consumer-feeder.json
 const SHARED_FEEDER_FIXTURE = path.resolve('e2e/fixtures/byproduct-consumer-shared-feeder.json')
 
 async function waitForRows(page: import('@playwright/test').Page) {
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
 }
 

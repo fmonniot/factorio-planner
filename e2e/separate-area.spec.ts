@@ -14,7 +14,6 @@ const FIXTURE = path.resolve('e2e/fixtures/separate-area.json')
 
 test('a sub-factory solved as a separate area gets its own row, and the toggle persists', async ({ page }) => {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   const rows = page.locator('main table tbody tr')
   await expect(rows.first()).toBeVisible({ timeout: 10000 })
 

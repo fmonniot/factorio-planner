@@ -5,7 +5,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useUiStore } from '../../store/uiStore'
 import type { RateUnit } from '../../store/uiStore'
 import { useSolverStore, selectBlockResult } from '../../store/solverStore'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
+import { useGameData } from '../../store/gameDataStore'
 import { useBlockStore, selectActiveBlock } from '../../store/blockStore'
 import { blockAreas } from '../../solver/areas'
 import { areaName } from '../../data/subPlanTree'
@@ -320,7 +320,7 @@ function isCritical(w: SolverWarning): boolean {
 // ---------------------------------------------------------------------------
 
 export function WarningsPopover() {
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const block = useBlockStore(selectActiveBlock)
   const result = useSolverStore(selectBlockResult(block?.id))
   const removeNode = useBlockStore(s => s.removeNode)
@@ -383,7 +383,7 @@ export function WarningsPopover() {
     }
   }, [open])
 
-  if (warnings.length === 0 || !gameData) return null
+  if (warnings.length === 0) return null
 
   const hasCritical = warnings.some(isCritical)
   const badgeColor = hasCritical

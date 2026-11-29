@@ -4,6 +4,7 @@ import path from 'node:path'
 import Ajv2020 from 'ajv/dist/2020.js'
 import { loadPlanFixture } from './support/loadPlan'
 import { menuTrigger, openAppMenu, pickPlanFile, selectDataset } from './support/appMenu'
+import { openLibrary, libraryRow } from './support/planMenu'
 import { DESKTOP_HOST_KEY } from '../src/viewer/desktop'
 import { fixtureMessage, startFakeBridge, type FakeBridge } from './support/fakeBridge'
 
@@ -31,7 +32,6 @@ const troubleshootDialog = (page: Page) => page.getByRole('dialog', { name: 'Tro
 
 async function openApp(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.getByTestId('block-tab')).toHaveCount(2)
 }
 
@@ -110,6 +110,22 @@ test.describe('In-game viewer connection', () => {
     expect(bridge.announces()[0].protocol).toBe(1)
     expect(bridge.snapshots()).toHaveLength(0)
     await expect(menuTrigger(page)).toHaveAccessibleName(/\. In-game viewer: Bridge, no game$/)
+  })
+
+  test('sends nothing while the library is shown', async ({ page }) => {
+    await openApp(page)
+    await switchOn(page, bridge)
+    await expect.poll(() => bridge.announces().length).toBe(1)
+    bridge.clear()
+    await openLibrary(page)
+    await page.waitForTimeout(1000)
+    expect(bridge.announces()).toHaveLength(0)
+    expect(bridge.snapshots()).toHaveLength(0)
+
+    await libraryRow(page, 'Plan 1').getByRole('button', { name: 'Open Plan 1', exact: true }).click()
+    await expect(page.getByTestId('block-tab')).toHaveCount(2)
+    await addGoal(page)
+    await expect.poll(() => bridge.announces().length).toBeGreaterThan(0)
   })
 
   test('the badge follows the bridge status', async ({ page }) => {

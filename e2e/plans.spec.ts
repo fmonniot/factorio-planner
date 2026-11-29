@@ -2,10 +2,10 @@ import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import fs from 'fs'
 import { PLAN_LIST_KEY } from '../src/store/sourceId'
-import { selectDataset, openAppMenu, closeAppMenu } from './support/appMenu'
+import { selectDataset, openAppMenu, closeAppMenu, libraryView } from './support/appMenu'
 import { pane } from './support/summary'
 import {
-  planTrigger, planNames, expectPlanNames, switchToPlan, renameActivePlan, runPlanAction, newPlan, deleteActivePlan,
+  planTrigger, planNames, expectNoPlans, expectPlanNames, switchToPlan, renameActivePlan, runPlanAction, newPlan, deleteActivePlan,
 } from './support/planMenu'
 
 /** Add a goal of `amount` for the first item in the picker. */
@@ -62,7 +62,7 @@ test.describe('multiple plans', () => {
     await expect(goalSlots).toHaveCount(1)
   })
 
-  test('deleting a plan activates another; deleting the only plan leaves an empty Plan 1', async ({ page }) => {
+  test('deleting a plan activates another; deleting the last plan opens the library', async ({ page }) => {
     await addGoal(page, '250')
     await newPlan(page, 'Nullius')
     await deleteActivePlan(page)
@@ -71,9 +71,16 @@ test.describe('multiple plans', () => {
     expect(await planNames(page)).toEqual(['Plan 1'])
 
     await deleteActivePlan(page)
-    await expectPlan(page, 'Plan 1')
-    await expect(page.locator('main')).not.toContainText('250')
-    expect(await planNames(page)).toEqual(['Plan 1'])
+    await expect(libraryView(page)).toBeVisible()
+    await expect(page.getByTestId('plan-library-empty')).toBeVisible()
+    await expect(planTrigger(page)).toHaveAccessibleName('All plans')
+    await expect(page.getByTestId('block-tab')).toHaveCount(0)
+    await expectNoPlans(page)
+
+    await page.reload()
+    await expect(libraryView(page)).toBeVisible()
+    const list = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!) as { plans: unknown[] }, PLAN_LIST_KEY)
+    expect(list.plans).toEqual([])
   })
 
   test('plans of every game share one list, each with its game beside it', async ({ page }) => {
@@ -160,5 +167,27 @@ test.describe('two tabs', () => {
     await deleteActivePlan(page)
     await expectPlan(page, 'Mine')
     await expectPlan(other, 'Mine')
+  })
+
+  test('the last plan deleted in one tab sends the other to the library, and a plan made there is listed without opening', async ({ page, context }) => {
+    await page.goto('./')
+    await page.evaluate(() => localStorage.clear())
+    await page.reload()
+    await selectDataset(page, 'Nullius')
+    await expectPlan(page, 'Plan 1')
+    const other = await context.newPage()
+    await other.goto('./')
+    await expectPlan(other, 'Plan 1')
+
+    await deleteActivePlan(other)
+    await expect(libraryView(other)).toBeVisible()
+    await expect(libraryView(page)).toBeVisible()
+    await expect(planTrigger(page)).toHaveAccessibleName('All plans')
+
+    await newPlan(other, 'Nullius')
+    await expectPlan(other, 'Plan 1')
+    await expect(libraryView(page)).toBeVisible()
+    await expect(page.getByTestId('plan-row')).toHaveCount(1)
+    await expect(libraryView(page).getByRole('button', { name: 'Open Plan 1' })).toBeVisible()
   })
 })

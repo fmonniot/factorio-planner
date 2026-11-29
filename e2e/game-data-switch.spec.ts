@@ -48,9 +48,9 @@ test.describe('per-data-set plans', () => {
     await expect(page.locator('main')).not.toContainText('375')
   })
 
-  test('plan editing is disabled until game data is loaded', async ({ page }) => {
-    await expect(page.getByRole('button', { name: 'Add block', exact: true })).toBeDisabled()
-    await expect(page.getByRole('button', { name: 'Add product', exact: true })).not.toBeVisible()
+  test('the editor is not mounted until a plan is open', async ({ page }) => {
+    await expect(page.getByRole('button', { name: 'Add block', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Add product', exact: true })).toHaveCount(0)
     await selectDataset(page, 'Nullius')
     await expect(page.getByRole('button', { name: 'Add block', exact: true })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Add product', exact: true })).toBeVisible()

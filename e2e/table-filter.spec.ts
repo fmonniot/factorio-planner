@@ -10,7 +10,6 @@ const AREAS = path.resolve('e2e/fixtures/area-matrix.json')
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 })
   await loadPlanFixture(page, AREAS)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr [data-variant], main table tbody tr [data-direction]').first()).toBeVisible({ timeout: 10000 })
 }
 

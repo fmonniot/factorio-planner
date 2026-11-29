@@ -14,7 +14,6 @@ const tooltip = (page: Page) => page.getByTestId('tooltip')
 
 async function open(page: Page, fixture = BASE): Promise<void> {
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 20000 })
 }
 

@@ -116,4 +116,23 @@ describe('OpeningScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Nullius' }))
     expect(choose).toHaveBeenCalledWith('n1', 'nullius')
   })
+
+  describe('All plans', () => {
+    it.each([
+      ['a load error', { type: 'error' as const, planId: 'n1', dataSet: 'nullius', message: 'boom' }],
+      ['a missing upload', { type: 'missing-upload' as const, planId: 'u1', dataSet: UP }],
+      ['a plan with no game', { type: 'unknown-data-set' as const, planId: 'n1' }],
+    ])('leaves for the library from %s', async (_name, opening) => {
+      const openLibrary = vi.spyOn(persistence, 'openLibrary').mockImplementation(() => {})
+      render(<OpeningScreen opening={opening} />)
+      await userEvent.click(screen.getByRole('button', { name: 'All plans' }))
+      expect(openLibrary).toHaveBeenCalledTimes(1)
+    })
+
+    it('is not offered while the plan loads', () => {
+      render(<OpeningScreen opening={{ type: 'loading', planId: 'n1', dataSet: 'nullius' }} />)
+      expect(screen.queryByRole('button', { name: 'All plans' })).not.toBeInTheDocument()
+    })
+  })
 })
+

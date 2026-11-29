@@ -24,7 +24,6 @@ const oxygenChip = (page: Page) => acidRow(page).getByLabel(/^Oxygen/)
 
 async function setup(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(compressedSlot(page)).toBeVisible({ timeout: 10000 })
 }
 

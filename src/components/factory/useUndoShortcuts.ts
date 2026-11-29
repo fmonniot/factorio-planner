@@ -59,6 +59,8 @@ export function useUndoShortcuts(): void {
       if (isUndoBlockedByOverlay()) return
       // While a plan opens or failed to open, the block store still holds the previous plan: its history is not the user's to spend.
       if (usePlansStore.getState().opening !== null) return
+      // The library has no plan: the block store is a stale cache there.
+      if (usePlansStore.getState().activePlanId === null) return
       const action = undoShortcutOf(e)
       if (!action) return
       const state = useBlockStore.getState()

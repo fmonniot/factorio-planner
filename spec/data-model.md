@@ -519,8 +519,8 @@ stored list, and the app saves to `localStorage` on every change:
 
 Plan ids and names are chosen by `src/store/persistence.ts`, which owns the plan actions (new, switch,
 rename, duplicate, delete, import); `src/store/plansStore.ts` holds the whole list in memory, the loaded
-data set's id (`sourceId`) and this tab's open plan (`activePlanId`), which change together when a plan opens,
-and `opening`: the plan being opened or that failed to open, with its state (`loading`, `error`,
+data set's id (`sourceId`) and this tab's open plan (`activePlanId`), which change together when a plan opens
+(both are `null` while no plan is open: the plan library, see below), and `opening`: the plan being opened or that failed to open, with its state (`loading`, `error`,
 `missing-upload`, `unknown-data-set`). While `opening` is set the autosave writes nothing. The menu shows every plan; rename and delete accept any listed plan. Duplicating or importing a plan runs it through
 `clonePlan` (`src/store/blockStore.ts`), which gives every block, sub-plan, node, product and connection a
 fresh id so two plans never share ids (solver results and undo history are keyed by block id).
@@ -590,21 +590,37 @@ the first six without waiting:
 a plan named "Plan N" over the whole list and opens it; `openStartPlan()` runs at startup and opens `lastPlanId`, else
 the most recently changed plan (first listed on a tie), and nothing on a first visit.
 
+**The library.** `openLibrary()` saves the open plan, then `enterLibrary()` sets `sourceId` and `activePlanId` to
+`null` and `opening` to `null` and bumps the open sequence number (a load in flight is dropped). It never writes
+the list, so `lastPlanId` stays and a reload reopens that plan. The loaded game data and the block store stay as a
+cache that nothing reads: the autosave writes nothing (no key without an open plan), the viewer and the undo shortcuts
+are gated on an open plan. Three paths lead in: `openLibrary`, `deletePlan` of the open plan when no neighbour is
+left (`lastPlanId` becomes `null` when it named the deleted plan), and the sync when another tab left the list empty.
+Rename, delete and `duplicatePlan(planId)` of a plan that is not open work on the stored list and bodies and need no
+game data (`currentIndex` accepts `activePlanId: null`); a stored duplicate copies the body with `clonePlan` under a
+new key (the body first, then the list entry; a missing body is copied as an empty plan, an unreadable one or a
+refused write is an error and lists nothing) and nothing opens. `readStoredPlan(planId)` reads a body without
+quarantining it (null when unreadable, an empty plan when missing), `storedBlockCount` counts a plan's blocks for the
+delete dialog, and `exportStoredPlan(planId, knownVersion?)` builds the export of any listed plan (the stamp's
+`factorioVersion` is the loaded data's when that is the plan's data set, else `knownVersion`, else absent).
+`loadDataSetForImport(dataSet)` loads a data set while in the library (a later open supersedes it) so
+`importPlanAsNew` can check a file against it; called with no open plan, `importPlanAsNew` stores the body, lists the
+plan and opens it.
 With several tabs open, every plan action first saves the open plan, then re-reads the stored list and
 merges it into the tab's before acting, and a `storage` event on the list key triggers the same merge: the
 stored list, order, names and times win (plans another tab created appear, plans it deleted disappear,
 plans of other data sets are merged too without touching this tab's view). Each tab keeps its own open
 plan; the stored `lastPlanId` is that of the last tab that opened one, and renaming or deleting another
 plan leaves it alone. A tab whose open plan was deleted elsewhere opens the next (else previous) plan of the whole
-list, loading its data set when it differs (a fresh "Plan 1" of the open data set when none is left, kept as
-memory-only until written); edits are autosaved, and the autosave syncs first so it never recreates the deleted
+list, loading its data set when it differs (the library when none is left); edits are autosaved, and the autosave syncs first so it never recreates the deleted
 plan's key; a tab whose open plan was deleted while another opened is told so by the opening screen. The sync does not depend on the game data status.
 Plans that storage refused to list (quota exceeded) stay in this tab's memory until a later write
 succeeds, and are not treated as deleted elsewhere; the same holds for the game picked for a plan that had none (the stored `null` does not undo the pick). Plans of no data set stay without one in every tab until their
 game is chosen. An
 unreadable list is recovered at startup; a tab that finds it unreadable when it writes keeps a
 `<listKey>:corrupt` copy and adds the plans found under their keys (no data set) before writing. Limitations: a
-plan deleted here while storage refuses the list write reappears at the next sync; work in a memory-only
+plan deleted here while storage refuses the list write reappears at the next sync (when the last plan is deleted, the
+tab's list stays empty until a reload, since the stored list is unchanged); work in a memory-only
 plan is lost if the tab closes before a write succeeds; two tabs migrating at once copy the same stable
 bodies (harmless) but may each adopt a loose key, leaving a duplicate plan; a plan whose migration copy
 failed is missing from the list until the next start; a write by an old-version tab after the migration

@@ -1,7 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useBlockStore, selectActiveBlock } from '../../store/blockStore'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
 import { useUiStore } from '../../store/uiStore'
 import { ComesFrom } from './ComesFrom'
 import { useDismiss } from './sidePanel/useDismiss'
@@ -28,7 +27,6 @@ export function ComesFromPopover({ hasSlot }: {
   const openIngredientSlot = useUiStore(s => s.openIngredientSlot)
   const activeBlock = useBlockStore(selectActiveBlock)
   const activeBlockId = activeBlock?.id
-  const gameData = useGameDataStore(selectGameData)
   const titleId = useId()
   const ref = useRef<HTMLDivElement>(null)
   // Where the focus was when the popover opened, to give it back on Escape.
@@ -44,7 +42,7 @@ export function ComesFromPopover({ hasSlot }: {
   // The rule is the active block's: another block, another popover.
   useEffect(() => { close() }, [activeBlockId, close])
 
-  const shown = popover !== null && gameData !== undefined
+  const shown = popover !== null
   // Escape, or a press outside. A connection menu opened from the popover is outside it, and closes first: a press on it
   // or beside it belongs to the menu (it registered after this one, so it has not closed yet when this runs).
   useDismiss(ref, shown, () => {
@@ -102,7 +100,7 @@ export function ComesFromPopover({ hasSlot }: {
     ref.current?.querySelector<HTMLElement>(LINE_NAME_SELECTOR)?.focus()
   }, [shown, itemId])
 
-  if (!popover || !gameData) return null
+  if (!popover) return null
 
   return createPortal(
     <div
