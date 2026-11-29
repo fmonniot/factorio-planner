@@ -71,8 +71,6 @@ Vitest runs on the `threads` pool (faster than the default forked processes, sin
 | Build scripts | Vitest (`scripts`) | Icon layer compositing (synthetic pixel checks and golden images) |
 | E2E | Playwright | Full plan creation flows against the production build served by `vite preview` under the `/factorio-planner/` base path (Nullius data); `npm run test:e2e:dev` runs them against the dev server. A spec whose subject is not the upload or the plan list seeds them (`loadPlanObject` in `e2e/support/loadPlan.ts` for a plan, the `seededUpload` option of `e2e/support/seededUpload.ts` for a game data file) instead of clicking to them; the tests of the upload dialog and of the library stay on the UI |
 
-The suites are close to their floor: the e2e run (about 610 tests) takes about two minutes on a laptop at the default 4 workers, half of it the boot every test pays (context, page, plan open), and the unit run (about 6,170 tests) takes about 10 to 11 s on `threads`; `vmThreads` is faster but breaks tests that share globals. Races show up under load, so a change to either suite is checked at a higher worker count too. The profiles, what was tried and the numbers are in [initiatives/archive/test-suite-speed/](../initiatives/archive/test-suite-speed/plan.md).
-
 The synthetic cases in [test-synthetic.md](test-synthetic.md) are the reference values for the solver; they are automated in `src/solver/synthetic.test.ts`. They stay on synthetic fixtures so a re-export cannot break it, while `src/solver/index.integration.test.ts` asserts invariants (finite non-negative flows, positive machine counts, mass balance, a machine for every recipe category) on the real export and may need updating when the data is re-exported.
 
 ---
