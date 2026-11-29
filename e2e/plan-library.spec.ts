@@ -46,6 +46,7 @@ test.describe('plan library', () => {
     const menu = await openAppMenu(page)
     await expect(menu.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveCount(0)
     await page.keyboard.press('Escape')
+    // `openLibrary` saves synchronously; only the 150 ms solver debounce could write later, so 500 ms covers it.
     await page.waitForTimeout(500)
     const after = await readList(page)
     expect(after.plans[0].updatedAt).toBe(before.plans[0].updatedAt)

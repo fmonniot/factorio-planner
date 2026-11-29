@@ -6,7 +6,7 @@ import { loadPlanFixture } from './support/loadPlan'
 import { menuTrigger, openAppMenu, pickPlanFile, selectDataset } from './support/appMenu'
 import { openLibrary, libraryRow } from './support/planMenu'
 import { DESKTOP_HOST_KEY } from '../src/viewer/desktop'
-import { fixtureMessage, startFakeBridge, type FakeBridge } from './support/fakeBridge'
+import { fixtureMessage, startFakeBridge, type FakeBridge, type Received } from './support/fakeBridge'
 
 const FIXTURE = path.resolve('e2e/fixtures/block-connection.json')
 const schema = JSON.parse(readFileSync(path.resolve('contract/snapshot.schema.json'), 'utf8')) as object
@@ -84,6 +84,37 @@ async function addGoal(page: Page) {
   await expect(overlay).not.toBeVisible()
 }
 
+/**
+ * The planner sends in order on one socket, so every frame it sent before this Send is in `bridge.received` once the
+ * Send's snapshot is. That says nothing of a frame it sends later (a pending 300 ms rebuild debounce), so the barrier
+ * is followed by a quiet window. Returns every frame received other than the barrier snapshot.
+ */
+async function flushFrames(page: Page, bridge: FakeBridge): Promise<Received[]> {
+  const before = bridge.snapshots().length
+  await (await openViewer(page)).getByRole('button', { name: 'Send to Factorio' }).click()
+  await expect.poll(() => bridge.snapshots().length).toBe(before + 1)
+  // A late duplicate announce or snapshot would land after the barrier: only waiting can show it.
+  await page.waitForTimeout(QUIET_MS)
+  const barrier = bridge.snapshots()[before]
+  return bridge.received.filter(r => r !== barrier)
+}
+
+/** How long a negative check waits where nothing ordered can say "it would have happened by now": the wait is the assertion. */
+const QUIET_MS = 500
+
+/**
+ * Stops the bridge, waits until the planner has noticed (so its 5 s retry timer is armed), restarts it and jumps the
+ * page's fake clock past the retry. Clears what the bridge recorded unless `clear` is false. The describe blocks that
+ * use it install `page.clock` in a `beforeEach`, before the page loads.
+ */
+async function restartBridge(page: Page, status: Record<string, unknown>, { clear = true }: { clear?: boolean } = {}) {
+  await bridge.stop()
+  await expectBadge(page, 'No bridge')
+  if (clear) bridge.clear()
+  await bridge.restart(status)
+  await page.clock.fastForward(5_000)
+}
+
 let bridge: FakeBridge
 test.beforeEach(async () => { bridge = await startFakeBridge(NO_GAME) })
 test.afterEach(async () => { await bridge.stop().catch(() => {}) })
@@ -97,7 +128,8 @@ test.describe('In-game viewer connection', () => {
     await openApp(page)
     await expectViewerOff(page)
     await addGoal(page)
-    await page.waitForTimeout(500)
+    // Off means no timer is armed and no frame is sent, so there is no positive signal to wait for.
+    await page.waitForTimeout(QUIET_MS)
     expect(bridge.connections).toBe(0)
   })
 
@@ -118,6 +150,7 @@ test.describe('In-game viewer connection', () => {
     await expect.poll(() => bridge.announces().length).toBe(1)
     bridge.clear()
     await openLibrary(page)
+    // The 300 ms viewer debounce armed by closing the plan, its rebuild and the round trip must all fit: keep a full second.
     await page.waitForTimeout(1000)
     expect(bridge.announces()).toHaveLength(0)
     expect(bridge.snapshots()).toHaveLength(0)
@@ -160,7 +193,8 @@ test.describe('In-game viewer connection', () => {
     await expect(await openTroubleshoot(page)).toContainText('Update the planner and the bridge together')
     await troubleshootDialog(page).getByRole('button', { name: 'Done' }).click()
     await addGoal(page)
-    await page.waitForTimeout(500)
+    // Nothing is sent in this state, so there is no positive signal to wait for.
+    await page.waitForTimeout(QUIET_MS)
     expect(bridge.received).toHaveLength(0)
     expect(bridge.connections).toBe(1)
   })
@@ -195,6 +229,7 @@ test.describe('In-game viewer connection', () => {
     await addGoal(page)
     await expect.poll(() => bridge.announces().length).toBe(1)
     expect(bridge.announces()[0].id).not.toBe('')
+    // A regression could announce and then send the snapshot, so seeing the announce proves nothing yet.
     await page.waitForTimeout(300)
     expect(bridge.snapshots()).toHaveLength(0)
   })
@@ -237,6 +272,7 @@ test.describe('In-game viewer connection', () => {
     await page.reload()
     await expect(page.getByTestId('block-tab').first()).toBeVisible()
     await expectViewerOff(page)
+    // A startup reconnect would be a handshake in flight with nothing ordered to wait for.
     await page.waitForTimeout(300)
     expect(bridge.connections).toBe(1)
   })
@@ -249,6 +285,7 @@ test.describe('In-game viewer connection', () => {
     await expectViewerOff(page)
     bridge.clear()
     await addGoal(page)
+    // A surviving timer or listener would send after the edit debounce; nothing ordered to wait for.
     await page.waitForTimeout(300)
     expect(bridge.received).toHaveLength(0)
   })
@@ -353,13 +390,16 @@ test.describe('In-game viewer connection, after switching off', () => {
 
     await (await openViewer(page)).getByLabel('Connect to the bridge').check()
     await expect.poll(() => bridge.announces().length).toBeGreaterThan(0)
-    await page.waitForTimeout(500)
-    expect(bridge.announces().map(a => a.id)).toHaveLength(1)
-    expect(bridge.announces()[0].id).not.toBe(stale)
+    const before = (await flushFrames(page, bridge)).filter(r => r.kind === 'announce')
+    expect(before).toHaveLength(1)
+    expect((before[0] as { id: string }).id).not.toBe(stale)
   })
 })
 
 test.describe('In-game viewer errors', () => {
+  // `restartBridge` and the reconnect tests jump the fake clock past the planner's 5 s retry; time still flows meanwhile.
+  test.beforeEach(async ({ page }) => { await page.clock.install() })
+
   test('says so when the bridge sends a status it cannot read, and does not hang on Connecting', async ({ page }) => {
     await bridge.stop()
     await bridge.restart({ type: 'status', protocol: 1, mod: 'oops' })
@@ -393,14 +433,13 @@ test.describe('In-game viewer errors', () => {
     await viewerDialog(page).getByRole('button', { name: 'Send to Factorio' }).click()
     await expect.poll(() => bridge.snapshots().length).toBe(1)
     await expect(viewerDialog(page).getByTestId('viewer-notice')).toContainText('could not read the snapshot')
-    // Nothing is resent by itself.
+    // Nothing is resent by itself. A barrier Send would be refused too and muddy the next step, so wait.
     await page.waitForTimeout(300)
     expect(bridge.snapshots()).toHaveLength(1)
 
     // A restart gives an empty bridge, and the refused bytes are not restored onto it.
     bridge.answerWithError = null
-    await bridge.stop()
-    await bridge.restart(NO_GAME)
+    await restartBridge(page, NO_GAME, { clear: false })
     await expect.poll(() => bridge.connections, { timeout: 10_000 }).toBe(2)
     await expectBadge(page, 'Bridge, no game', 12_000)
     await expect.poll(() => bridge.announces().length).toBeGreaterThan(1)
@@ -427,9 +466,11 @@ test.describe('In-game viewer errors', () => {
 
     await bridge.stop()
     await addGoal(page)
+    await expectBadge(page, 'No bridge')
     bridge.clear()
     refuse()
     await bridge.restart(NO_GAME)
+    await page.clock.fastForward(5_000)
     await expect.poll(() => bridge.received.length, { timeout: 12_000 }).toBe(2)
     expect(bridge.snapshots()).toHaveLength(1)
     expect(bridge.announces()).toHaveLength(1)
@@ -445,9 +486,7 @@ test.describe('In-game viewer errors', () => {
     await expect((await openViewer(page)).getByTestId('viewer-notice')).toContainText('could not understand a message')
 
     bridge.answerWithError = null
-    bridge.clear()
-    await bridge.stop()
-    await bridge.restart(NO_GAME)
+    await restartBridge(page, NO_GAME)
     await expect.poll(() => bridge.snapshots().length, { timeout: 12_000 }).toBe(1)
     expect(bridge.snapshots()[0].id).toBe(first.id)
   })
@@ -460,10 +499,9 @@ test.describe('In-game viewer errors', () => {
     await expect((await openViewer(page)).getByTestId('viewer-notice')).toContainText('too large')
 
     bridge.answerWithError = null
-    bridge.clear()
-    await bridge.stop()
-    await bridge.restart(NO_GAME)
+    await restartBridge(page, NO_GAME)
     await expect.poll(() => bridge.announces().length, { timeout: 12_000 }).toBeGreaterThan(0)
+    // A wrongly resent restore snapshot could follow the announce, so seeing the announce proves nothing yet.
     await page.waitForTimeout(300)
     expect(bridge.snapshots()).toHaveLength(0)
   })
@@ -476,10 +514,9 @@ test.describe('In-game viewer errors', () => {
     await expect((await openViewer(page)).getByTestId('viewer-notice')).toContainText('could not understand a message')
 
     bridge.answerWithError = null
-    bridge.clear()
-    await bridge.stop()
-    await bridge.restart(NO_GAME)
+    await restartBridge(page, NO_GAME)
     await expect.poll(() => bridge.announces().length, { timeout: 12_000 }).toBeGreaterThan(0)
+    // A wrongly resent restore snapshot could follow the announce, so seeing the announce proves nothing yet.
     await page.waitForTimeout(300)
     expect(bridge.snapshots()).toHaveLength(0)
   })
@@ -514,6 +551,8 @@ test.describe('In-game viewer errors', () => {
 })
 
 test.describe('In-game viewer reconnection', () => {
+  test.beforeEach(async ({ page }) => { await page.clock.install() })
+
   test('retries until the bridge is there', async ({ page }) => {
     const down = await startFakeBridge(NO_GAME)
     const url = down.url
@@ -527,6 +566,7 @@ test.describe('In-game viewer reconnection', () => {
 
     const back = await startFakeBridge(NO_GAME, down.port)
     try {
+      await page.clock.fastForward(5_000)
       await expectBadge(page, 'Bridge, no game', 12_000)
       expect(back.connections).toBe(1)
     } finally {
@@ -542,18 +582,15 @@ test.describe('In-game viewer reconnection', () => {
     await expect.poll(() => bridge.snapshots().length).toBe(1)
     const first = bridge.snapshots()[0]
 
-    await bridge.stop()
-    await expectBadge(page, 'No bridge')
-    bridge.clear()
-    await bridge.restart(NO_GAME)
+    await restartBridge(page, NO_GAME)
 
     await expect.poll(() => bridge.snapshots().length, { timeout: 12_000 }).toBe(1)
     const restored = bridge.snapshots()[0]
     expect(restored.id).toBe(first.id)
     expect(restored.bytes.equals(first.bytes)).toBe(true)
     // The plan did not change, so nothing is announced after the restore.
-    await page.waitForTimeout(300)
-    expect(bridge.announces()).toHaveLength(0)
+    const earlier = await flushFrames(page, bridge)
+    expect(earlier.filter(r => r.kind === 'announce')).toHaveLength(0)
   })
 
   test('announces a plan edited since the bytes it restores', async ({ page }) => {
@@ -566,8 +603,10 @@ test.describe('In-game viewer reconnection', () => {
 
     await bridge.stop()
     await addGoal(page)
+    await expectBadge(page, 'No bridge')
     bridge.clear()
     await bridge.restart(NO_GAME)
+    await page.clock.fastForward(5_000)
 
     await expect.poll(() => bridge.received.length, { timeout: 12_000 }).toBe(2)
     expect(bridge.received[0]).toMatchObject({ kind: 'snapshot', id: first.id })
@@ -583,10 +622,7 @@ test.describe('In-game viewer reconnection', () => {
     await expect.poll(() => bridge.snapshots().length).toBe(1)
 
     // The restarted bridge already holds a snapshot another planner sent.
-    await bridge.stop()
-    await expectBadge(page, 'No bridge')
-    bridge.clear()
-    await bridge.restart(connectedStatus({
+    await restartBridge(page, connectedStatus({
       newest: 'b'.repeat(16),
       transfer: { id: 'b'.repeat(16), state: 'delivered', sent: 1, count: 1 },
     }))
@@ -595,9 +631,8 @@ test.describe('In-game viewer reconnection', () => {
     // It never restores; and since the bridge holds another plan than this one, it announces ours,
     // so the game does not keep showing the other plan while the badge says Connected.
     await expect.poll(() => bridge.announces().length).toBe(1)
-    await page.waitForTimeout(500)
-    expect(bridge.snapshots()).toHaveLength(0)
-    expect(bridge.announces()).toHaveLength(1)
+    const earlier = await flushFrames(page, bridge)
+    expect(earlier.map(r => r.kind)).toEqual(['announce'])
   })
 })
 

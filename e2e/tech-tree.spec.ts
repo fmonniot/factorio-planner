@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 import { uploadGameData } from './support/uploads'
+import { nextFrames } from './support/frames'
 
 const FIXTURE_PATH = path.resolve('e2e/fixtures/game-data-horizon.json')
 
@@ -297,6 +298,7 @@ test.describe('Technology tree hover popup', () => {
 
   test('a right-click shows no popup', async ({ page }) => {
     await card(page, 'electronics').click({ button: 'right' })
+    // The real 300 ms hover timer must not fire: the wait is the assertion (a fake clock would also fake rAF).
     await page.waitForTimeout(400)
     await expect(popup(page)).toHaveCount(0)
   })
@@ -311,7 +313,7 @@ test.describe('Technology tree hover popup', () => {
     }
     expect(target, 'zooming in leaves at least one card off-screen').toBeDefined()
     await card(page, target!).focus()
-    await page.waitForTimeout(400)
+    await nextFrames(page)
     await expect(popup(page)).toHaveCount(0)
   })
 })

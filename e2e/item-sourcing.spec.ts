@@ -189,6 +189,7 @@ test.describe('item sourcing', () => {
       // Focus is on the strip's Sources…, and stays there: a drawer closes instead of taking it back.
       await expect(comesFrom(page).getByTestId('sources-button')).toBeFocused()
       await expect(sidePanel(page)).toHaveCount(layout === 'drawer' ? 0 : 1)
+      // A delayed focus return (transition end, a timeout) would land within this; nothing observable to wait on.
       await page.waitForTimeout(300)
       await expect(comesFrom(page).getByTestId('sources-button')).toBeFocused()
 
