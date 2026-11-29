@@ -143,6 +143,7 @@ npm run test:e2e:dev # same specs against the dev server (no build; E2E_SERVER=d
 npm run lint
 npm run lint:docs  # check Markdown links and repo paths
 npm run build      # type-check, production bundle, then icon optimisation (postbuild)
+npm run build:bundle # the same without the type-check (what the CI e2e shards build)
 npm run preview    # serve the production build
 ```
 

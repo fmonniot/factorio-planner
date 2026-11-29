@@ -24,6 +24,7 @@ A browser-based production planner for Factorio 2.0, built Nullius-first but dat
 ```sh
 npm run dev        # start Vite dev server
 npm run build      # type-check + bundle; postbuild runs scripts/build-icons.mjs (WebP + PNG optimisation in dist/)
+npm run build:bundle # the same without the type-check (the CI e2e shards use it; the `build` job type-checks)
 npm run preview    # serve the production build
 npm run tauri dev  # desktop wrapper (src-tauri/) around the dev server; `npm run tauri build` makes the installer. Needs Rust; see README "Desktop app"
 npm run lint       # ESLint
