@@ -30,7 +30,11 @@ function minimalPlan(fileName: string, itemId: string): PlanFile {
 
 const tab = (page: Page, name: string) => page.locator(`[data-testid="block-tab"] button[aria-label="${name}"]`)
 const tabCount = (page: Page) => page.getByTestId('block-tab')
-const expectPlan = (page: Page, name: string) => expect(planTrigger(page)).toHaveAccessibleName(`Plan: ${name}`)
+// An import into another game waits for that game's data set to load and parse (a few MB), which under a loaded machine takes
+// far more than the 5 s default; the same budget as expectPlanOpen. A wait that is already true returns at once.
+const LOAD_MS = 30_000
+const expectPlan = (page: Page, name: string) => expect(planTrigger(page)).toHaveAccessibleName(`Plan: ${name}`, { timeout: LOAD_MS })
+const expectUnknownIds = (page: Page) => expect(page.getByTestId('import-unknown-ids'), 'the unknown-ids warning, once the stamped data set has loaded')
 
 /** Add a goal of `amount` for the first item in the picker. */
 async function addGoal(page: Page, amount: string) {
@@ -139,9 +143,8 @@ test.describe('Plan import', () => {
   test("unknown ids are checked against the plan's own data set", async ({ page }) => {
     const file = stamped(minimalPlan('sea-ghost.json', 'nullius-iron-plate'), 'kompetenz-seablock', 'Seablock')
     await pickPlanFile(page, file)
-    const warning = page.getByTestId('import-unknown-ids')
-    await expect(warning).toContainText('nullius-iron-plate')
-    await expect(warning).toContainText('Seablock')
+    await expectUnknownIds(page).toContainText('nullius-iron-plate', { timeout: LOAD_MS })
+    await expectUnknownIds(page).toContainText('Seablock')
     await page.getByRole('button', { name: 'Cancel' }).click()
     await expectPlanOne(page)
     await expectDataset(page, 'Nullius')
@@ -158,7 +161,7 @@ test.describe('Plan import', () => {
     await pickPlanFile(page, minimalPlan('plain-sea.json', 'nullius-iron-plate'))
     await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeVisible()
     await group().getByRole('button', { name: 'Seablock', exact: true }).click()
-    await expect(page.getByTestId('import-unknown-ids')).toContainText('another data set')
+    await expectUnknownIds(page).toContainText('another data set', { timeout: LOAD_MS })
     await page.getByRole('button', { name: 'Import anyway' }).click()
     await expectPlan(page, 'plain-sea')
     await expectDataset(page, 'Seablock')

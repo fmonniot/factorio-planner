@@ -48,12 +48,17 @@ async function switchOn(page: Page, bridge: FakeBridge) {
   await (await openViewer(page)).getByLabel('Connect to the bridge').check()
 }
 
-/** Types the bridge address through the flyout's Change link. */
+/**
+ * Types the bridge address through the flyout's Change link and submits it with Enter. Not the Save button: the form is
+ * taller than the row that replaces it, so after a click on Save the pointer is outside the flyout, the flyout closes
+ * 200 ms later (FLYOUT_CLOSE_DELAY_MS), and a test whose next step is slower than that (anything under load) finds it gone.
+ * Enter leaves the pointer on the Change link, which is inside the flyout both before and after.
+ */
 async function setAddress(page: Page, url: string) {
   const dialog = await openViewer(page)
   await dialog.getByRole('button', { name: 'Change' }).click()
   await dialog.getByLabel('Bridge address').fill(url)
-  await dialog.getByRole('button', { name: 'Save' }).click()
+  await dialog.getByLabel('Bridge address').press('Enter')
   await expect(dialog.getByTestId('viewer-address')).toHaveText(url)
 }
 
@@ -305,6 +310,16 @@ test.describe('In-game viewer in the workspace menu', () => {
     await expect(page.getByTestId('viewer-dot')).toBeVisible()
     await expect(menuTrigger(page)).toHaveAccessibleName(/^Plan: .*\. In-game viewer: Bridge, no game$/)
     await expect(menu).toBeVisible()
+  })
+
+  test('the Save button stores the address', async ({ page }) => {
+    await openApp(page)
+    const dialog = await openViewer(page)
+    await dialog.getByRole('button', { name: 'Change' }).click()
+    await dialog.getByLabel('Bridge address').fill('ws://127.0.0.1:1/')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    // The flyout may close once the pointer has left it (see setAddress), so the stored setting is read, not the flyout.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('factorio-planner:ui'))).toContain('ws://127.0.0.1:1/')
   })
 
   test('the flyout opens from the keyboard and Escape steps back to the entry', async ({ page }) => {
