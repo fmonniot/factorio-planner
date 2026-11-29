@@ -2,10 +2,10 @@
 // (`custom:<file>#<fingerprint>`), several side by side. Imports no plan
 // storage: persistence.ts calls in here, never the other way round.
 
-import { loadGameDataFromJson, parseModSet } from '../data/loader'
+import { loadGameDataFromJson, parseModSet, GameDataLoadError } from '../data/loader'
 import { StoredUploadSchema } from '../data/schema'
 import type { StoredUpload } from '../data/types'
-import { customPlanSourceId, customDisplayName, isCustomSourceId } from './sourceId'
+import { customPlanSourceId, customDisplayName, customFingerprint, isCustomSourceId } from './sourceId'
 
 export const UPLOAD_DB_NAME = 'factorio-planner'
 export const UPLOAD_STORE_NAME = 'game-data'
@@ -162,4 +162,29 @@ export function removeUpload(sourceId: string, stillUnused: () => boolean): Prom
     }
     req.onerror = () => reject(req.error)
   }, () => deleted)
+}
+
+/** Read, validate and store a file the user picked; resolves with the source id it is stored under. Throws what `uploadSourceId` or `saveUpload` throws. */
+export async function storeUploadedFile(file: File): Promise<string> {
+  const json = await file.text()
+  const id = uploadSourceId(json, file.name)
+  await saveUpload(id, json, file.name)
+  return id
+}
+
+/** The text shown when a picked file could not be used. */
+export function describeUploadError(err: unknown): string {
+  if (err instanceof GameDataLoadError) return err.message
+  if (err instanceof SyntaxError) return `Invalid JSON: ${err.message}`
+  return `Could not store the uploaded file: ${err instanceof Error ? err.message : String(err)}`
+}
+
+/** Why the file `fileId` cannot stand in for the upload `neededId` a plan was made with; null when it is that very file. */
+export function uploadMismatchReason(neededId: string, fileId: string): string | null {
+  if (neededId === fileId) return null
+  const needed = customDisplayName(neededId) ?? neededId
+  const got = customDisplayName(fileId) ?? fileId
+  if (needed !== got) return `This plan was made with "${needed}"; the file you picked is called "${got}".`
+  if (customFingerprint(neededId) !== customFingerprint(fileId)) return `"${needed}" has a different mod set than the file this plan was made with.`
+  return `"${needed}" is not the file this plan was made with.`
 }

@@ -29,14 +29,16 @@ test.describe('workspace menu', () => {
     await expect(menuTrigger(page)).toHaveAccessibleName(/^Plan: /)
   })
 
-  test('lists the items in order with the current data set checked', async ({ page }) => {
+  test('lists the plans with their game, then the actions, with the open plan checked', async ({ page }) => {
     await setup(page)
     const menu = await openAppMenu(page)
     const items = menu.locator('[role^="menuitem"]')
     await expect(items).toHaveText([
-      /^✓?Plan 1$/, 'New', 'Rename', 'Duplicate', 'Delete', /Nullius/, /Seablock/, /Upload file…/, /In-game viewer/, /Default machines/, 'Export plan', 'Import plan…',
+      /^✓?Plan 1Nullius$/, 'New', 'Rename', 'Duplicate', 'Delete', /In-game viewer/, /Default machines/, 'Export plan', 'Import plan…',
     ])
-    await expect(menu.getByRole('menuitemradio', { name: 'Nullius' })).toHaveAttribute('aria-checked', 'true')
+    const plan = menu.getByRole('menuitemradio', { name: 'Plan 1' })
+    await expect(plan).toHaveAttribute('aria-checked', 'true')
+    await expect(plan).toHaveAccessibleDescription('Nullius')
   })
 
   test('keyboard: Enter opens, arrows move, Escape closes and refocuses the button', async ({ page }) => {
@@ -80,20 +82,6 @@ test.describe('workspace menu', () => {
     await page.keyboard.press('Escape')
     await expect(menu).toBeHidden()
     await expect(menuTrigger(page)).toBeFocused()
-  })
-
-  test('the checked data set describes the loaded data', async ({ page }) => {
-    await setup(page)
-    const menu = await openAppMenu(page)
-    await expect(menu.getByRole('menuitemradio', { name: 'Nullius' }))
-      .toHaveAccessibleDescription(/^\d+\.\d+\.\d+ Factorio 2\.0\.76 · \d+ mods · \d+ recipes$/)
-  })
-
-  test('every bundled data set shows its versions, not only the checked one', async ({ page }) => {
-    await setup(page)
-    const menu = await openAppMenu(page)
-    await expect(menu.getByRole('menuitemradio', { name: 'Seablock' }))
-      .toHaveAccessibleDescription(/^\d+\.\d+\.\d+ Factorio \d+\.\d+\.\d+ · \d+ mods · \d+ recipes$/)
   })
 
   test('the table toolbar rate segment switches the slot rates and persists', async ({ page }) => {

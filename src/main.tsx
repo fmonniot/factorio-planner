@@ -2,15 +2,16 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { FactoryShell } from './components/factory/FactoryShell.tsx'
-import { initAppStatePersistence } from './store/persistence'
+import { initAppStatePersistence, openStartPlan } from './store/persistence'
 import { loadPersistedUiState, initUiStatePersistence } from './store/uiStore'
 import { wireSolver } from './store/solverStore'
 import { wireViewer } from './viewer/viewer'
 
-// Restore previous session. The plan itself is loaded per data set, once game
-// data has finished loading (see persistence.ts).
+// Restore previous session. Opening a plan loads its game data set first (see
+// persistence.ts), so the first paint shows the plan's loading screen.
 loadPersistedUiState()
 const cleanupPersistence = initAppStatePersistence()
+void openStartPlan()
 const cleanupUi = initUiStatePersistence()
 const cleanupSolver = wireSolver()
 const cleanupViewer = wireViewer()

@@ -7,6 +7,8 @@ async function loadGameData(page: import('@playwright/test').Page) {
   const fileInput = page.locator('input[type="file"]')
   await fileInput.setInputFiles(GAME_DATA_PATH)
   await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
+  // The A and R shortcuts bind only once the plan has its data and an active block, which lands a beat after the prompt goes away.
+  await expect(page.getByRole('button', { name: 'Add recipe' })).toBeVisible()
 }
 
 /** Presses `key` until the focused element is `target` (the tab strip wraps onto several rows, each press moves one row). */

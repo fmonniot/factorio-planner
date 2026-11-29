@@ -163,3 +163,16 @@ describe('selectGameData', () => {
     expect(selectGameData(useGameDataStore.getState())).toBeDefined()
   })
 })
+
+describe('markLoading', () => {
+  it('shows loading and drops an async import still in flight', async () => {
+    let answer!: (r: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { answer = resolve })))
+    const pending = useGameDataStore.getState().importGameDataUrl('/x.json', 'x')
+    useGameDataStore.getState().markLoading()
+    answer(new Response(makeGameDataJson()))
+    await pending
+    expect(useGameDataStore.getState().status.type).toBe('loading')
+    vi.unstubAllGlobals()
+  })
+})

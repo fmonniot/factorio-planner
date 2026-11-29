@@ -1,19 +1,21 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { menuTrigger, appMenu, openAppMenu } from './appMenu'
 
+export { newPlan } from './appMenu'
+
 export const planTrigger = (page: Page): Locator => menuTrigger(page)
 export const planMenu = (page: Page): Locator => appMenu(page)
 
 /** Open the workspace menu (no-op when already open) and return it. */
 export const openPlanMenu = openAppMenu
 
-/** Names of the plans of the active data set, in menu order; leaves the menu closed. */
+/** Names of all plans, of every data set, in menu order; leaves the menu closed. */
 export async function planNames(page: Page): Promise<string[]> {
   const menu = await openPlanMenu(page)
-  const names = await menu.getByRole('group', { name: 'Plans' }).getByRole('menuitemradio').allInnerTexts()
+  const names = await menu.getByRole('group', { name: 'Plans' }).getByRole('menuitemradio').evaluateAll(els => els.map(el => el.getAttribute('aria-label') ?? ''))
   await page.keyboard.press('Escape')
   await expect(planMenu(page)).toBeHidden()
-  return names.map(n => n.replace('✓', '').trim())
+  return names
 }
 
 /** Wait until the plan names match (for changes made by another tab). */
@@ -33,8 +35,8 @@ export async function renameActivePlan(page: Page, name: string): Promise<void> 
   await expect(planTrigger(page)).toHaveAccessibleName(`Plan: ${name}`)
 }
 
-/** Run a plan-menu item that needs no dialog (New plan, Duplicate plan). */
-export async function runPlanAction(page: Page, item: 'New plan' | 'Duplicate plan'): Promise<void> {
+/** Run the plan-menu item that needs no dialog (Duplicate plan); New plan asks which game, see `newPlan`. */
+export async function runPlanAction(page: Page, item: 'Duplicate plan'): Promise<void> {
   const menu = await openPlanMenu(page)
   await menu.getByRole('menuitem', { name: item, exact: true }).click()
 }

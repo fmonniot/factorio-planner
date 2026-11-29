@@ -27,6 +27,9 @@ export interface GameDataStoreState {
    */
   importGameData: (json: string, sourceId: string) => void
 
+  /** Show `loading` for a load the caller runs itself, and drop any in-flight async import so it cannot land afterwards. */
+  markLoading: () => void
+
   /**
    * Import game data from a File object selected by the user. The source id
    * is `custom:<filename>` plus a mod set fingerprint.
@@ -113,6 +116,11 @@ export const useGameDataStore = create<GameDataStoreState>((set) => ({
       if (request !== latestRequest) return
       set({ status: errorStatus(err) })
     }
+  },
+
+  markLoading: () => {
+    latestRequest++
+    set({ status: { type: 'loading' } })
   },
 
   clearGameData: () => {

@@ -506,7 +506,7 @@ stored list, and the app saves to `localStorage` on every change:
   `PlanEntry` is `{ id, name, dataSet, updatedAt }`. The list order is the menu order.
   - `dataSet` is the normalised source id of the game data the plan was made for, or `null` when it is
     not known (a plan migrated from the global key with no stored data set choice, or rebuilt from an
-    unreadable list). The next data set loaded takes every plan whose `dataSet` is `null`.
+    unreadable list). Opening such a plan asks which game it is for and stamps the answer.
   - `updatedAt` is an ISO time: the last autosave that changed the plan's content, else its creation or
     migration. Opening a plan rewrites the same content, which is not a change (a body that only differs in formatting
     or in an older shape counts as the same); renaming is not either.
@@ -519,8 +519,9 @@ stored list, and the app saves to `localStorage` on every change:
 
 Plan ids and names are chosen by `src/store/persistence.ts`, which owns the plan actions (new, switch,
 rename, duplicate, delete, import); `src/store/plansStore.ts` holds the whole list in memory, the loaded
-data set's id and this tab's open plan. The menu shows the loaded data set's plans (`plansOfDataSet`); a
-plan action only accepts a plan of that data set. Duplicating or importing a plan runs it through
+data set's id (`sourceId`) and this tab's open plan (`activePlanId`), which change together when a plan opens,
+and `opening`: the plan being opened or that failed to open, with its state (`loading`, `error`,
+`missing-upload`, `unknown-data-set`). While `opening` is set the autosave writes nothing. The menu shows every plan; rename and delete accept any listed plan. Duplicating or importing a plan runs it through
 `clonePlan` (`src/store/blockStore.ts`), which gives every block, sub-plan, node, product and connection a
 fresh id so two plans never share ids (solver results and undo history are keyed by block id).
 
@@ -546,11 +547,12 @@ bundled data sets, other ids, uploads:
    `<indexKey>:corrupt`; a body whose id the list already holds for that data set, rewritten by a tab on the
    previous version, replaces that plan's body instead), then
    the data set's single-plan key, then the global key. The global key goes to the stored data set choice
-   when that is a bundled data set, else to `dataSet` `null`. Their old keys are removed only after the
+   (`factorio-planner:game-data-source`, which only this migration reads) when that is a bundled data set, else
+   to `dataSet` `null`. Their old keys are removed only after the
    list that names the copies has been written; a failed list write drops the copies again and keeps every
    old key, and the next start re-runs.
 3. `updatedAt`: each data set's former active plan is stamped now, its other migrated plans a millisecond
-   earlier, so activation reopens the former active plan. `lastPlanId` is the former active plan of the
+   earlier, so the former active plan is the newest of its data set. `lastPlanId` is the former active plan of the
    data set the stored choice names (else of the first upload); on a re-run it is the newly adopted
    single plan of that data set, else the stored one.
 4. Old `plan:<sourceId>/<planId>:corrupt` copies move to `plan:<planId>:corrupt` (of the plan's derived id
@@ -561,26 +563,47 @@ An upload's old keys already carry its full source id, so its plans get `dataSet
 directly, and the stored upload they name is re-keyed to match (see [Stored uploads](#stored-uploads)). An unreadable plan list is quarantined and rebuilt from the
 `plan:<id>` keys (`dataSet` `null`, "Plan N" by id).
 
-**Activation.** Loading a data set (`activateDataSet`) merges the stored list into memory, gives plans of
-no data set to it, gives it an empty "Plan 1" at the end of the list when it has none, and opens: this
-tab's last plan in that data set, else `lastPlanId` if it belongs to the data set, else the data set's
-most recently edited plan. Opening writes `lastPlanId`.
+**Opening a plan** (`openPlan`, `src/store/persistence.ts`; the only way a game data set gets loaded) works in steps,
+the first six without waiting:
+
+1. The open plan is saved first (unless the caller says otherwise or `opening` is set), which may itself move
+   the tab if another tab deleted the open plan.
+2. The stored list is merged into memory; a plan that is not listed is refused ("That plan no longer exists.").
+3. The open sequence number is bumped; a load that ends after a later open began is dropped.
+4. The plan that is already open, with its data set loaded, only has `lastPlanId` written (no reload, so the undo
+   history stays).
+5. A plan with no data set sets `opening` to `unknown-data-set`; the pick (`chooseDataSetFor`) stamps the plan and
+   opens it.
+6. When the plan's data set is the loaded one, the swap is made at once (step 11).
+7. Otherwise `opening` is set to `loading` and the data set loads: a bundled one by URL
+   (`importGameDataUrl`), an upload from IndexedDB (`loadUpload`, then `importGameData`, whose id carries the file's
+   fingerprint); the loaded id must equal the plan's.
+8. A superseded open returns without touching state.
+9. A missing upload sets `missing-upload`, any other failure `error` with its message; the stored list, every plan body
+   and `lastPlanId` stay as they were.
+10. The stored list is merged again; a plan deleted meanwhile ends in `error` "That plan no longer exists."
+11. The swap: `sourceId` and `activePlanId` are set and `opening` cleared, `lastPlanId` is written, and the plan's
+    stored content (an empty plan when missing; an unreadable one is quarantined to `:corrupt` first) replaces the block
+    store. The key is switched before the content is replaced.
+
+`reload` loads the data set again even when it is the loaded one (a re-uploaded file). `createPlanFor(dataSet)` adds
+a plan named "Plan N" over the whole list and opens it; `openStartPlan()` runs at startup and opens `lastPlanId`, else
+the most recently changed plan (first listed on a tie), and nothing on a first visit.
 
 With several tabs open, every plan action first saves the open plan, then re-reads the stored list and
 merges it into the tab's before acting, and a `storage` event on the list key triggers the same merge: the
 stored list, order, names and times win (plans another tab created appear, plans it deleted disappear,
 plans of other data sets are merged too without touching this tab's view). Each tab keeps its own open
 plan; the stored `lastPlanId` is that of the last tab that opened one, and renaming or deleting another
-plan leaves it alone. A tab whose open plan was deleted elsewhere switches to the next (else previous)
-plan of its data set; edits are autosaved, and the autosave syncs first so it never recreates the deleted
-plan's key. The sync only runs while the data set is loaded and matches the tab's. Plans that storage
-refused to list (quota exceeded) stay in this tab's memory, across data set switches, until a later write
-succeeds, and are not treated as deleted elsewhere. Plans of no data set in the stored list (a list another
-tab rebuilt) are taken by this tab's data set when it merges them, and stored with the next write. An
+plan leaves it alone. A tab whose open plan was deleted elsewhere opens the next (else previous) plan of the whole
+list, loading its data set when it differs (a fresh "Plan 1" of the open data set when none is left, kept as
+memory-only until written); edits are autosaved, and the autosave syncs first so it never recreates the deleted
+plan's key; a tab whose open plan was deleted while another opened is told so by the opening screen. The sync does not depend on the game data status.
+Plans that storage refused to list (quota exceeded) stay in this tab's memory until a later write
+succeeds, and are not treated as deleted elsewhere; the same holds for the game picked for a plan that had none (the stored `null` does not undo the pick). Plans of no data set stay without one in every tab until their
+game is chosen. An
 unreadable list is recovered at startup; a tab that finds it unreadable when it writes keeps a
-`<listKey>:corrupt` copy and adds the plans found under their keys (no data set) before writing. When
-the stored list has no plan of this tab's upload, another tab deleted the upload with its last plan (the list
-lost its plans and their keys went), and this tab then stops writing. Limitations: a
+`<listKey>:corrupt` copy and adds the plans found under their keys (no data set) before writing. Limitations: a
 plan deleted here while storage refuses the list write reappears at the next sync; work in a memory-only
 plan is lost if the tab closes before a write succeeds; two tabs migrating at once copy the same stable
 bodies (harmless) but may each adopt a loose key, leaving a duplicate plan; a plan whose migration copy
@@ -592,8 +615,8 @@ are not observed. A migrated old plan is copied as-is, without
 fresh ids; if two copies of the same old plan are adopted (for example an older app version rewrote the
 old key after migration), they share block ids, and switching between them may show the other's solver
 results until the next solve lands (the debounced solve replaces them; undo history is cleared on every
-switch). Autosave is suspended while game data is loading, so a data set switch cannot recreate keys it
-just removed.
+switch). Autosave is suspended while game data is loading and while a plan opens (`plansStore.opening`), so a data
+set switch cannot recreate keys it just removed.
 
 A plan is restored through `parseAppState` (`src/data/loader.ts`, which throws `AppStateLoadError` on
 invalid data), and downloaded as JSON by the menu's "Export plan" item. The "Import plan…" item reads the

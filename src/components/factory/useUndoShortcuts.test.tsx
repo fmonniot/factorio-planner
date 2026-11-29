@@ -4,6 +4,7 @@ import { useUndoShortcuts, undoShortcutOf } from './useUndoShortcuts'
 import { Modal } from '../Modal'
 import { ConnectionLimitEditor } from './ConnectionLimitEditor'
 import { useOverlayOpen } from './sidePanel/useDismiss'
+import { usePlansStore } from '../../store/plansStore'
 import { useBlockStore, makeEmptyBlock } from '../../store/blockStore'
 
 const store = () => useBlockStore.getState()
@@ -43,6 +44,14 @@ describe('useUndoShortcuts', () => {
     useBlockStore.setState({ blocks: [makeEmptyBlock('A')], history: {} })
     useBlockStore.setState(s => ({ activeBlockId: s.blocks[0].id }))
     store().addProduct({ id: 'p1', itemId: 'plate', extraRate: 60 })
+  })
+
+  it('leaves the history alone while a plan is opening', () => {
+    usePlansStore.setState({ opening: { type: 'loading', planId: 'a', dataSet: 'nullius' } })
+    renderHook(() => useUndoShortcuts())
+    expect(press({ key: 'z', ctrlKey: true })).toBe(false)
+    expect(products()).toHaveLength(1)
+    usePlansStore.setState({ opening: null })
   })
 
   it('undoes on Ctrl+Z and Meta+Z, and redoes on Ctrl+Shift+Z, Meta+Shift+Z and Ctrl+Y', () => {

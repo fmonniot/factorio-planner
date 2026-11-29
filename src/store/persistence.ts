@@ -1,25 +1,27 @@
 import { useBlockStore, makeEmptyBlock, selectAppState, clonePlan } from './blockStore'
 import { useGameDataStore } from './gameDataStore'
-import { usePlansStore, plansOfDataSet } from './plansStore'
+import { usePlansStore } from './plansStore'
 import { parseAppState, parsePlanIndex, parseLegacyPlanIndex, parsePlanDataSetStamp, AppStateLoadError } from '../data/loader'
 import {
-  planKey, parseLegacyPlanStorageKey, normalizeDatasetId, isCustomSourceId, isSameDataSet,
+  planKey, parseLegacyPlanStorageKey, normalizeDatasetId, isCustomSourceId, isSameDataSet, customSourceId,
   CORRUPT_SUFFIX,
   PLAN_KEY_PREFIX, PLAN_LIST_KEY, GAME_DATA_SOURCE_KEY,
 } from './sourceId'
 import { SERVER_DATASETS } from './dataSets'
-import { removeUpload } from './uploadStore'
+import { removeUpload, loadUpload } from './uploadStore'
 import { flattenBlock } from '../solver/index'
 import type { AppState, GameData, LegacyPlanIndex, PlanDataSetStamp, PlanEntry, PlanIndex, SubPlan } from '../data/types'
 
 // Every saved plan is listed in one stored list (`PLAN_LIST_KEY`: the plans in
 // library order, each with its data set and last-change time, and the plan the
 // last tab opened) and has one key for its content (`planKey(id)`). The menu
-// shows the loaded data set's plans. The key the autosave writes to is derived
-// from usePlansStore, so switching plans means moving the active plan id there
-// before the block store is replaced. Several tabs share the list: every plan
-// action first merges the stored list into the tab's (syncPlanIndex), and the
-// stored `lastPlanId` is the last tab's that opened a plan. Older layouts (one
+// shows every plan. Opening a plan (`openPlan`) loads its data set first, behind
+// `plansStore.opening`, and only then moves the active plan id and the loaded
+// data set there and replaces the block store; the key the autosave writes to
+// is derived from usePlansStore, and nothing is saved while `opening` is set.
+// Several tabs share the list: every plan action first merges the stored list
+// into the tab's (syncPlanIndex), and the stored `lastPlanId` is the last
+// tab's that opened a plan. Older layouts (one
 // index per data set, one key per data set) are moved into the list at every
 // start by migratePlanStorage.
 
@@ -36,21 +38,24 @@ const EXPORT_SLUG_MAX_LENGTH = 40
 // Per-tab bookkeeping.
 /** Plans listed in memory only because storage refused the list write: a sync keeps them instead of treating them as deleted elsewhere. */
 const pending = new Set<string>()
+/** Data sets picked for plans that had none, while the stored list could not take the stamp: the stored `null` must not undo the pick. */
+const pendingStamps = new Map<string, string>()
 /** The stored list as last read or written, so an unchanged one is not parsed again on every autosave. */
 let lastSynced: { raw: string; lastPlanId: string | null } | null = null
-/** Another tab deleted this custom upload with its last plan; nothing of this data set may be written back. */
-let dataSetRemoved = false
-/** The plan this tab last had open in each data set it activated. */
-const lastOpened = new Map<string, string>()
+/** Bumped by every `openPlan` (after its save and merge): a load that ends after a later one began is dropped. */
+let openSeq = 0
+/** The stored `lastPlanId` at start, which `openStartPlan` reopens. */
+let startLastPlanId: string | null = null
 
 function resetTabState(): void {
   pending.clear()
+  pendingStamps.clear()
   lastSynced = null
-  dataSetRemoved = false
-  lastOpened.clear()
+  openSeq++
+  startLastPlanId = null
 }
 
-/** Key the autosave writes to; null until a data set has been activated. */
+/** Key the autosave writes to; null until a plan has been opened. */
 function activePlanKey(): string | null {
   const { sourceId, activePlanId } = usePlansStore.getState()
   return sourceId !== null && activePlanId !== null ? planKey(activePlanId) : null
@@ -60,7 +65,7 @@ function activePlanKey(): string | null {
 // Plan names
 // ---------------------------------------------------------------------------
 
-/** "Plan N" for the first N (count + 1 upwards) not already used in `plans` (callers pass one data set's plans). */
+/** "Plan N" for the first N (count + 1 upwards) not already used in `plans` (callers pass the whole list). */
 export function nextPlanName(plans: readonly PlanEntry[]): string {
   const used = new Set(plans.map(p => p.name))
   let n = plans.length + 1
@@ -107,16 +112,18 @@ export function exportPlanJson(appState: AppState, dataSet: PlanDataSetStamp): s
 /**
  * Serialize the current app state to the active plan's localStorage key and,
  * when that changed the stored plan, stamp the plan's `updatedAt` in the list.
- * No-op while no data set is active or while game data is loading. Silently ignores QuotaExceededError and
- * other write failures.
+ * No-op while no plan is open, while game data is loading or while a plan is being opened (`opening`). Silently
+ * ignores QuotaExceededError and other write failures.
  */
 export function saveAppState(): void {
   if (activePlanKey() === null) return
-  // While a data set is loading, the plan list still points at the one being replaced; writing now could recreate keys that were just removed.
-  if (useGameDataStore.getState().status.type === 'loading') return
-  // Another tab may have deleted this plan (or removed the whole upload) since the last action; writing first would bring its key back.
+  // While a plan opens, the block store still holds the plan being replaced; writing now could recreate keys that were just removed.
+  if (useGameDataStore.getState().status.type === 'loading' || usePlansStore.getState().opening !== null) return
+  // Another tab may have deleted this plan since the last action; writing first would bring its key back.
+  const before = usePlansStore.getState().activePlanId
   const storedLast = syncPlanIndex()
-  if (dataSetRemoved) return
+  const after = usePlansStore.getState()
+  if (after.opening !== null || after.activePlanId !== before) return
   const key = activePlanKey()
   if (key === null) return
   const json = JSON.stringify(selectAppState(useBlockStore.getState()))
@@ -336,7 +343,12 @@ function samePlans(a: readonly PlanEntry[], b: readonly PlanEntry[]): boolean {
 function mergeStored(stored: PlanEntry[], memory: PlanEntry[]): PlanEntry[] {
   const storedIds = new Set(stored.map(p => p.id))
   for (const id of pending) if (storedIds.has(id)) pending.delete(id)
-  const plans = [...stored]
+  const plans = stored.map(p => {
+    const stamp = pendingStamps.get(p.id)
+    if (stamp === undefined) return p
+    if (p.dataSet !== null) { pendingStamps.delete(p.id); return p }
+    return { ...p, dataSet: stamp }
+  })
   for (const entry of memory) {
     if (!pending.has(entry.id)) continue
     let pos = plans.length
@@ -364,9 +376,8 @@ function repairUnreadableList(): void {
   if (extras.length > 0) usePlansStore.setState({ plans: [...plans, ...extras] })
 }
 
-/** Write the in-memory plan list with `lastPlanId`; false when storage refused it or this tab's upload was removed. */
+/** Write the in-memory plan list with `lastPlanId`; false when storage refused it. */
 function writeIndex(lastPlanId: string | null): boolean {
-  if (usePlansStore.getState().sourceId === null || dataSetRemoved) return false
   try {
     repairUnreadableList()
     const json = JSON.stringify({ lastPlanId, plans: usePlansStore.getState().plans })
@@ -380,9 +391,8 @@ function writeIndex(lastPlanId: string | null): boolean {
 
 /** Write the list; when storage refuses, remember which plans are then only in memory so a sync keeps them. */
 function persistIndex(lastPlanId: string | null): void {
-  if (writeIndex(lastPlanId)) pending.clear()
-  // A removed upload's plans are not memory-only: nothing may write them back.
-  else if (!dataSetRemoved) markUnwritten()
+  if (writeIndex(lastPlanId)) { pending.clear(); pendingStamps.clear() }
+  else markUnwritten()
 }
 
 /** Record the in-memory plans that the stored list does not list as memory-only. */
@@ -717,20 +727,8 @@ function migrate(): { index: PlanIndex; written: boolean } {
 }
 
 // ---------------------------------------------------------------------------
-// Activation
+// Opening a plan
 // ---------------------------------------------------------------------------
-
-/** The data set of the plan the stored list names as `lastPlanId`; null when there is none or the list is missing or unreadable. */
-export function storedLastDataSet(): string | null {
-  try {
-    const raw = localStorage.getItem(PLAN_LIST_KEY)
-    const stored = raw === null ? null : parseStoredIndex(raw)
-    if (stored === null || stored.lastPlanId === null) return null
-    return stored.plans.find(p => p.id === stored.lastPlanId)?.dataSet ?? null
-  } catch {
-    return null
-  }
-}
 
 /**
  * Whether anything still uses the upload `id`: a plan of it in the stored list,
@@ -762,58 +760,186 @@ export function releaseUnusedUpload(sourceId: string): Promise<boolean> {
   return removeUpload(id, () => !listedPlansUse(id)).catch(() => false)
 }
 
-/**
- * Make `sourceId` the loaded data set: the menu lists its plans, later
- * autosaves write to the plan opened here (this tab's last one there, else the
- * stored `lastPlanId`, else the most recently edited), and the block store is
- * replaced by that plan (or an empty one if it is missing or unreadable). Does
- * nothing if that data set is already active. Plans that belong to no data set
- * yet join it; a data set without plans gets an empty "Plan 1".
- *
- * The key is switched before the store is replaced, so the previous data
- * set's plan is never written under the new key (and is not saved first:
- * plans of an upload another tab deleted must not come back).
- */
-export function activateDataSet(sourceId: string): void {
-  const id = normalizeDatasetId(sourceId)
-  if (id === usePlansStore.getState().sourceId) return
-  if (dataSetRemoved) {
-    // Another tab deleted the tab's upload with its last plan: its plans must not come back through `pending`.
-    const left = usePlansStore.getState().sourceId
-    for (const p of usePlansStore.getState().plans) if (p.dataSet === left) pending.delete(p.id)
-  }
-  dataSetRemoved = false
-  lastSynced = null
+export type OpenPlanResult =
+  | { type: 'opened' }
+  /** A load error, a missing upload or an unknown data set: shown by `plansStore.opening`. */
+  | { type: 'failed' }
+  /** A later `openPlan` took over. */
+  | { type: 'superseded' }
+  /** Refused: the plan no longer exists. */
+  | { type: 'error'; message: string }
 
-  let plans = usePlansStore.getState().plans
-  let storedLast: string | null = null
+export interface OpenPlanOptions {
+  /** Save the open plan first (default true). */
+  saveCurrent?: boolean
+  /** Load the data set again even when it is the loaded one (a re-uploaded file). */
+  reload?: boolean
+  /** Read the plan's content again even when it is the open one (its neighbour replaces a deleted plan). */
+  reloadBody?: boolean
+}
+
+const PLAN_GONE = 'That plan no longer exists.'
+
+/** Replace the plan list in memory with the stored one merged with the memory-only plans; returns the stored `lastPlanId` (null when unknown). */
+function mergeStoredList(): string | null {
+  let raw: string | null
   try {
-    const raw = localStorage.getItem(PLAN_LIST_KEY)
-    const stored = raw === null ? null : parseStoredIndex(raw)
-    if (stored) {
-      plans = mergeStored(stored.plans, plans)
-      storedLast = stored.lastPlanId
-    }
+    raw = localStorage.getItem(PLAN_LIST_KEY)
   } catch {
-    // localStorage unavailable — keep the in-memory list.
+    return null
   }
-  plans = plans.map(p => (p.dataSet === null ? { ...p, dataSet: id } : p))
-  let mine = plansOfDataSet(plans, id)
-  if (mine.length === 0) {
-    const entry = freshEntry('Plan 1', id)
-    plans = [...plans, entry]
-    mine = [entry]
-  }
-  const has = (planId: string | null | undefined): planId is string => !!planId && mine.some(p => p.id === planId)
-  const remembered = lastOpened.get(id)
-  let activePlanId: string
-  if (has(remembered)) activePlanId = remembered
-  else if (has(storedLast)) activePlanId = storedLast
-  else activePlanId = mine.reduce((best, p) => (p.updatedAt > best.updatedAt ? p : best)).id
-  usePlansStore.setState({ sourceId: id, plans, activePlanId })
-  lastOpened.set(id, activePlanId)
-  persistIndex(activePlanId)
+  if (raw === null) return null
+  const stored = parseStoredIndex(raw)
+  if (stored === null) return null
+  const memory = usePlansStore.getState().plans
+  const plans = mergeStored(stored.plans, memory)
+  if (!samePlans(plans, memory)) usePlansStore.setState({ plans })
+  return stored.lastPlanId
+}
+
+/** Make `entry` the open plan of the loaded data set `dataSet`: the key is switched before the content is replaced. */
+function swapIn(entry: PlanEntry, dataSet: string): void {
+  usePlansStore.setState({ sourceId: dataSet, activePlanId: entry.id, opening: null })
+  persistIndex(entry.id)
   loadActivePlan()
+}
+
+type LoadDataSetResult =
+  | { type: 'loaded' }
+  | { type: 'missing-upload' }
+  | { type: 'superseded' }
+  | { type: 'failed'; message: string }
+
+/** Load the data set `dataSet` into the game data store: a bundled one by URL, an upload from IndexedDB. */
+async function loadDataSet(dataSet: string, seq: number): Promise<LoadDataSetResult> {
+  const bundled = SERVER_DATASETS.find(d => d.id === dataSet)
+  if (bundled) {
+    await useGameDataStore.getState().importGameDataUrl(bundled.url, bundled.id)
+  } else if (isCustomSourceId(dataSet)) {
+    useGameDataStore.getState().markLoading()
+    let up: Awaited<ReturnType<typeof loadUpload>>
+    try {
+      up = await loadUpload(dataSet)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (seq === openSeq) useGameDataStore.setState({ status: { type: 'error', message } })
+      return { type: 'failed', message }
+    }
+    // A later open owns the game data store now; importing here would replace what it loads.
+    if (seq !== openSeq) return { type: 'superseded' }
+    if (up === null) {
+      useGameDataStore.getState().clearGameData()
+      return { type: 'missing-upload' }
+    }
+    // The unfingerprinted id: the store appends the fingerprint itself.
+    useGameDataStore.getState().importGameData(up.json, customSourceId(up.filename))
+  } else {
+    return { type: 'failed', message: `Unknown game data "${dataSet}".` }
+  }
+  const status = useGameDataStore.getState().status
+  if (status.type === 'loaded') {
+    return normalizeDatasetId(status.sourceId) === dataSet
+      ? { type: 'loaded' }
+      : { type: 'failed', message: "The stored file no longer matches this plan's game data." }
+  }
+  if (status.type === 'error') return { type: 'failed', message: status.message }
+  return { type: 'failed', message: 'Could not load the game data.' }
+}
+
+/**
+ * Open a plan: load its data set when that is not the loaded one (the editor
+ * shows `plansStore.opening` meanwhile and nothing is autosaved), then move the
+ * open plan there and replace the block store. Everything up to the first
+ * `await` runs synchronously, so a plan of the loaded data set is open when
+ * the call returns. The only way a data set gets loaded.
+ */
+export async function openPlan(planId: string, opts: OpenPlanOptions = {}): Promise<OpenPlanResult> {
+  const before = usePlansStore.getState()
+  if (opts.saveCurrent !== false && before.opening === null && before.activePlanId !== null && before.plans.some(p => p.id === before.activePlanId)) saveAppState()
+  mergeStoredList()
+  const entry = usePlansStore.getState().plans.find(p => p.id === planId)
+  if (!entry) return { type: 'error', message: PLAN_GONE }
+  const seq = ++openSeq
+
+  const state = usePlansStore.getState()
+  const status = useGameDataStore.getState().status
+  const loadedFor = (dataSet: string) => status.type === 'loaded' && normalizeDatasetId(status.sourceId) === dataSet
+  if (entry.dataSet === null) {
+    usePlansStore.setState({ opening: { type: 'unknown-data-set', planId } })
+    return { type: 'failed' }
+  }
+  const dataSet = normalizeDatasetId(entry.dataSet)
+  if (state.opening === null && state.activePlanId === planId && state.sourceId === dataSet && loadedFor(dataSet) && !opts.reload && !opts.reloadBody) {
+    persistIndex(planId)
+    return { type: 'opened' }
+  }
+  if (loadedFor(dataSet) && !opts.reload) {
+    swapIn(entry, dataSet)
+    return { type: 'opened' }
+  }
+
+  usePlansStore.setState({ opening: { type: 'loading', planId, dataSet } })
+  const result = await loadDataSet(dataSet, seq)
+  if (seq !== openSeq || result.type === 'superseded') return { type: 'superseded' }
+  if (result.type === 'missing-upload') {
+    usePlansStore.setState({ opening: { type: 'missing-upload', planId, dataSet } })
+    return { type: 'failed' }
+  }
+  if (result.type === 'failed') {
+    usePlansStore.setState({ opening: { type: 'error', planId, dataSet, message: result.message } })
+    return { type: 'failed' }
+  }
+  mergeStoredList()
+  const current = usePlansStore.getState().plans.find(p => p.id === planId)
+  if (!current) {
+    usePlansStore.setState({ opening: { type: 'error', planId, dataSet, message: PLAN_GONE } })
+    return { type: 'error', message: PLAN_GONE }
+  }
+  swapIn(current, dataSet)
+  return { type: 'opened' }
+}
+
+/** Open the plan the last tab had open, else the most recently changed one. Nothing opens on a first visit (no plans). Call once, after `initAppStatePersistence`. */
+export function openStartPlan(): Promise<OpenPlanResult | null> {
+  const { plans } = usePlansStore.getState()
+  if (plans.length === 0) return Promise.resolve(null)
+  let target = plans.find(p => p.id === startLastPlanId)
+  if (!target) target = plans.reduce((best, p) => (p.updatedAt > best.updatedAt ? p : best))
+  return openPlan(target.id, { saveCurrent: false })
+}
+
+function isKnownDataSet(id: string): boolean {
+  return SERVER_DATASETS.some(d => d.id === id) || isCustomSourceId(id)
+}
+
+/**
+ * Add an empty plan ("Plan N", counted over the whole list) for the data set
+ * `dataSet` and open it. `reload` loads the data set even when it is the
+ * loaded one (a file that was just stored again).
+ */
+export function createPlanFor(dataSet: string, opts: { reload?: boolean } = {}): Promise<OpenPlanResult> {
+  const id = normalizeDatasetId(dataSet)
+  if (!isKnownDataSet(id)) return Promise.resolve({ type: 'error', message: 'Unknown game data.' })
+  const before = usePlansStore.getState()
+  if (before.opening === null && before.activePlanId !== null && before.plans.some(p => p.id === before.activePlanId)) saveAppState()
+  const storedLast = mergeStoredList()
+  const { plans, activePlanId } = usePlansStore.getState()
+  const entry = freshEntry(nextPlanName(plans), id)
+  commitIndex([...plans, entry], activePlanId, false, storedLast)
+  return openPlan(entry.id, { saveCurrent: false, reload: opts.reload })
+}
+
+/** Give a plan that belongs to no data set (an older list, a rebuilt one) the data set `dataSet`, then open it. */
+export function chooseDataSetFor(planId: string, dataSet: string, opts: { reload?: boolean } = {}): Promise<OpenPlanResult> {
+  const id = normalizeDatasetId(dataSet)
+  if (!isKnownDataSet(id)) return Promise.resolve({ type: 'error', message: 'Unknown game data.' })
+  const storedLast = mergeStoredList()
+  const { plans, activePlanId } = usePlansStore.getState()
+  const entry = plans.find(p => p.id === planId)
+  if (!entry || entry.dataSet !== null) return Promise.resolve({ type: 'error', message: PLAN_GONE })
+  pendingStamps.set(planId, id)
+  commitIndex(plans.map(p => (p.id === planId ? { ...p, dataSet: id } : p)), activePlanId, false, storedLast)
+  return openPlan(planId, { saveCurrent: false, reload: opts.reload })
 }
 
 // ---------------------------------------------------------------------------
@@ -821,13 +947,14 @@ export function activateDataSet(sourceId: string): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Error unless game data is loaded, the plan list belongs to it and (when
- * given) `sourceId` is the data set the caller's input was checked against.
+ * Error unless game data is loaded, a plan is open and not being replaced, the
+ * plan list belongs to the loaded data set and (when given) `sourceId` is the
+ * data set the caller's input was checked against.
  */
 function guardActive(sourceId?: string): LoadAppStateResult | null {
   const status = useGameDataStore.getState().status
-  const listed = usePlansStore.getState().sourceId
-  if (status.type !== 'loaded' || listed === null) return { type: 'error', message: 'Load game data first.' }
+  const { sourceId: listed, activePlanId, opening } = usePlansStore.getState()
+  if (status.type !== 'loaded' || listed === null || activePlanId === null || opening !== null) return { type: 'error', message: 'Load game data first.' }
   const loaded = normalizeDatasetId(status.sourceId)
   if (loaded !== listed || (sourceId !== undefined && normalizeDatasetId(sourceId) !== loaded)) {
     return { type: 'error', message: 'The loaded game data changed; pick the file again.' }
@@ -840,19 +967,14 @@ function guardActive(sourceId?: string): LoadAppStateResult | null {
  * (membership, order, names, times) wins, so a plan missing from it was
  * deleted elsewhere, except plans only in memory because storage refused their
  * write (`pending`). The open plan is per tab: it only changes when another
- * tab deleted it, and then the next (else previous) surviving plan of the data
- * set is loaded without saving the deleted one. Does nothing without a
- * readable stored list (an unreadable one is only recovered at startup) or
- * unless the data set is loaded, and never writes the list. When the stored
- * list has no plan of this tab's custom upload, another tab deleted it: later
- * writes are suppressed. Returns the stored `lastPlanId`, null when unknown.
+ * tab deleted it, and then the next (else previous) surviving plan of the
+ * whole list is opened without saving the deleted one (a fresh "Plan 1" of the
+ * open data set when none survives). Does nothing without a readable stored
+ * list (an unreadable one is only recovered at startup), and never writes the
+ * list. Returns the stored `lastPlanId`, null when unknown.
  */
 export function syncPlanIndex(): string | null {
-  const { sourceId, plans: memory, activePlanId } = usePlansStore.getState()
-  if (sourceId === null || activePlanId === null) return null
-  const status = useGameDataStore.getState().status
-  if (status.type !== 'loaded' || normalizeDatasetId(status.sourceId) !== sourceId) return null
-  if (dataSetRemoved) return null
+  const { sourceId, plans: memory, activePlanId, opening } = usePlansStore.getState()
   let raw: string | null
   try {
     raw = localStorage.getItem(PLAN_LIST_KEY)
@@ -864,95 +986,45 @@ export function syncPlanIndex(): string | null {
   const parsed = parseStoredIndex(raw)
   if (parsed === null) return null
   lastSynced = { raw, lastPlanId: parsed.lastPlanId }
-  // Plans of no data set (a rebuilt list) join the one loaded here, as activation does; the next write stores that.
-  const stored = { ...parsed, plans: parsed.plans.map(p => (p.dataSet === null ? { ...p, dataSet: sourceId } : p)) }
+  let merged = mergeStored(parsed.plans, memory)
 
-  const mineMem = plansOfDataSet(memory, sourceId)
-  if (!stored.plans.some(p => p.dataSet === sourceId)) {
-    if (isCustomSourceId(sourceId)) {
-      // Another tab deleted this upload with its last plan (its plans are gone from the list).
-      if (mineMem.some(p => !pending.has(p.id))) {
-        dataSetRemoved = true
-        return null
-      }
-    } else {
-      // A bundled data set's plans only vanish by tampering: keep them and write them back.
-      for (const p of mineMem) pending.add(p.id)
-    }
-  }
-  let merged = mergeStored(stored.plans, memory)
-
-  const listed = new Set(merged.map(p => p.id))
-  const activeDeleted = !listed.has(activePlanId)
-  let nextActive = activePlanId
-  if (activeDeleted) {
-    const at = mineMem.findIndex(p => p.id === activePlanId)
-    const around = [...mineMem.slice(at + 1), ...mineMem.slice(0, Math.max(at, 0)).reverse()]
-    let next = around.find(p => listed.has(p.id)) ?? plansOfDataSet(merged, sourceId)[0]
+  if (opening === null && activePlanId !== null && sourceId !== null && !merged.some(p => p.id === activePlanId)) {
+    const at = Math.max(memory.findIndex(p => p.id === activePlanId), 0)
+    const around = [...memory.slice(at + 1), ...memory.slice(0, at).reverse()]
+    let next = around.map(p => merged.find(m => m.id === p.id)).find(p => p !== undefined) ?? merged[0]
     if (!next) {
       next = freshEntry('Plan 1', sourceId)
       merged = [...merged, next]
+      pending.add(next.id)
     }
-    nextActive = next.id
+    usePlansStore.setState({ plans: merged })
+    void openPlan(next.id, { saveCurrent: false })
+    return parsed.lastPlanId
   }
-  if (samePlans(merged, memory) && !activeDeleted) return stored.lastPlanId
-  usePlansStore.setState({ plans: merged, activePlanId: nextActive })
-  if (activeDeleted) {
-    lastOpened.set(sourceId, nextActive)
-    loadActivePlan()
-  }
-  return stored.lastPlanId
+  if (!samePlans(merged, memory)) usePlansStore.setState({ plans: merged })
+  return parsed.lastPlanId
 }
 
-/** The plan list after merging what other tabs stored (call `saveAppState()` first, it rewrites the list), and the stored `lastPlanId` (null when unknown). */
-function currentIndex(): { plans: PlanEntry[]; activePlanId: string; sourceId: string; storedLast: string | null } {
+/** The plan list after merging what other tabs stored (call `saveAppState()` first, it rewrites the list), and the stored `lastPlanId` (null when unknown). Null when the sync started opening another plan: the caller's plan is gone. */
+function currentIndex(): { plans: PlanEntry[]; activePlanId: string; sourceId: string; storedLast: string | null } | null {
   const storedLast = syncPlanIndex()
-  const { plans, activePlanId, sourceId } = usePlansStore.getState()
+  const { plans, activePlanId, sourceId, opening } = usePlansStore.getState()
+  if (opening !== null) return null
   if (sourceId === null || activePlanId === null) throw new Error('No plan list is active')
   return { plans, activePlanId, sourceId, storedLast }
 }
+
+const GONE: LoadAppStateResult = { type: 'error', message: PLAN_GONE }
 
 /**
  * Make `plans` the plan list and `activePlanId` this tab's open plan, and
  * persist it. The stored `lastPlanId` is the last tab's that opened a plan, so
  * it is kept (when still listed) unless `activeChanged`.
  */
-function commitIndex(plans: PlanEntry[], activePlanId: string, activeChanged: boolean, storedLast: string | null): void {
-  const { sourceId } = usePlansStore.getState()
+function commitIndex(plans: PlanEntry[], activePlanId: string | null, activeChanged: boolean, storedLast: string | null): void {
   usePlansStore.setState({ plans, activePlanId })
-  if (sourceId !== null) lastOpened.set(sourceId, activePlanId)
   const lastPlanId = !activeChanged && storedLast !== null && plans.some(p => p.id === storedLast) ? storedLast : activePlanId
   persistIndex(lastPlanId)
-}
-
-/** Switch to another plan of the loaded data set. */
-export function switchPlan(planId: string): LoadAppStateResult {
-  const blocked = guardActive()
-  if (blocked) return blocked
-  const before = usePlansStore.getState().activePlanId
-  saveAppState()
-  const { plans, activePlanId, sourceId, storedLast } = currentIndex()
-  if (planId === activePlanId) {
-    // The sync already moved this tab onto the clicked plan (its own was deleted elsewhere): still record the choice.
-    if (before !== planId) commitIndex(plans, planId, true, storedLast)
-    return { type: 'ok' }
-  }
-  if (!plansOfDataSet(plans, sourceId).some(p => p.id === planId)) return { type: 'error', message: 'That plan no longer exists.' }
-  commitIndex(plans, planId, true, storedLast)
-  loadActivePlan()
-  return { type: 'ok' }
-}
-
-/** Add an empty plan ("Plan N") and make it active. */
-export function createPlan(): LoadAppStateResult {
-  const blocked = guardActive()
-  if (blocked) return blocked
-  saveAppState()
-  const { plans, sourceId, storedLast } = currentIndex()
-  const entry = freshEntry(nextPlanName(plansOfDataSet(plans, sourceId)), sourceId)
-  commitIndex([...plans, entry], entry.id, true, storedLast)
-  resetToEmptyPlan()
-  return { type: 'ok' }
 }
 
 /** Copy the active plan (with fresh ids) right after it and make the copy active. */
@@ -961,9 +1033,10 @@ export function duplicatePlan(): LoadAppStateResult {
   if (blocked) return blocked
   const before = usePlansStore.getState().activePlanId
   saveAppState()
-  const { plans, activePlanId, sourceId, storedLast } = currentIndex()
+  const index = currentIndex()
   // The sync moved this tab off a plan deleted elsewhere: what is on screen is no longer the plan the user clicked.
-  if (activePlanId !== before) return { type: 'error', message: 'That plan no longer exists.' }
+  if (!index || index.activePlanId !== before) return GONE
+  const { plans, activePlanId, sourceId, storedLast } = index
   const copy = clonePlan(selectAppState(useBlockStore.getState()))
   const at = plans.findIndex(p => p.id === activePlanId)
   const entry = freshEntry(`${plans[at].name} (copy)`.slice(0, PLAN_NAME_MAX_LENGTH), sourceId)
@@ -976,40 +1049,48 @@ export function duplicatePlan(): LoadAppStateResult {
 export function renamePlan(planId: string, name: string): LoadAppStateResult {
   const blocked = guardActive()
   if (blocked) return blocked
-  const { plans, activePlanId, sourceId, storedLast } = currentIndex()
+  const index = currentIndex()
+  if (!index) return GONE
+  const { plans, activePlanId, storedLast } = index
   const trimmed = name.trim().slice(0, PLAN_NAME_MAX_LENGTH).trim()
   if (trimmed === '') return { type: 'error', message: 'A plan needs a name.' }
-  if (!plansOfDataSet(plans, sourceId).some(p => p.id === planId)) return { type: 'error', message: 'That plan no longer exists.' }
+  if (!plans.some(p => p.id === planId)) return GONE
   commitIndex(plans.map(p => (p.id === planId ? { ...p, name: trimmed } : p)), activePlanId, false, storedLast)
   return { type: 'ok' }
 }
 
 /**
- * Delete a plan of the loaded data set. Deleting the open one opens the next
- * (else previous) plan of that data set; deleting the data set's only plan
- * leaves a fresh empty "Plan 1" in its place.
+ * Delete a plan. Deleting the open one opens the next (else previous) plan of
+ * the whole list, which may belong to another data set (it then loads behind
+ * the opening screen); deleting the only plan leaves a fresh empty "Plan 1" of
+ * the same data set in its place. An upload no plan uses any more is removed.
  */
 export function deletePlan(planId: string): LoadAppStateResult {
   const blocked = guardActive()
   if (blocked) return blocked
-  const { plans, activePlanId, sourceId, storedLast } = currentIndex()
-  const mine = plansOfDataSet(plans, sourceId)
-  const at = mine.findIndex(p => p.id === planId)
-  if (at < 0) return { type: 'error', message: 'That plan no longer exists.' }
+  const index = currentIndex()
+  if (!index) return GONE
+  const { plans, activePlanId, sourceId, storedLast } = index
+  const at = plans.findIndex(p => p.id === planId)
+  if (at < 0) return GONE
   try {
     localStorage.removeItem(planKey(planId))
   } catch {
     // localStorage unavailable — ignore.
   }
-  const position = plans.findIndex(p => p.id === planId)
-  let next = plans.filter(p => p.id !== planId)
-  if (mine.length === 1) next = [...next.slice(0, position), freshEntry('Plan 1', sourceId), ...next.slice(position)]
+  const deleted = plans[at]
   const wasActive = planId === activePlanId
-  const mineAfter = plansOfDataSet(next, sourceId)
-  const nextActive = wasActive ? (mineAfter[at] ?? mineAfter[at - 1] ?? mineAfter[0]).id : activePlanId
-  commitIndex(next, nextActive, wasActive, storedLast)
-  if (wasActive) loadActivePlan()
-  if (isCustomSourceId(sourceId)) void releaseUnusedUpload(sourceId)
+  let next = plans.filter(p => p.id !== planId)
+  let target: PlanEntry | undefined
+  if (next.length === 0) {
+    target = freshEntry('Plan 1', sourceId)
+    next = [target]
+  } else if (wasActive) {
+    target = next[at] ?? next[at - 1]
+  }
+  commitIndex(next, wasActive && target ? target.id : activePlanId, wasActive, storedLast)
+  if (wasActive && target) void openPlan(target.id, { saveCurrent: false, reloadBody: true })
+  if (deleted.dataSet !== null && isCustomSourceId(deleted.dataSet)) void releaseUnusedUpload(deleted.dataSet)
   return { type: 'ok' }
 }
 
@@ -1021,9 +1102,12 @@ export function deletePlan(planId: string): LoadAppStateResult {
 export function importPlanAsNew(appState: AppState, sourceId: string, fileName: string): LoadAppStateResult {
   const blocked = guardActive(sourceId)
   if (blocked) return blocked
+  const before = usePlansStore.getState().activePlanId
   saveAppState()
-  const { plans, sourceId: loaded, storedLast } = currentIndex()
-  const entry = freshEntry(planNameFromFileName(fileName) || nextPlanName(plansOfDataSet(plans, loaded)), loaded)
+  const index = currentIndex()
+  if (!index || index.activePlanId !== before) return GONE
+  const { plans, sourceId: loaded, storedLast } = index
+  const entry = freshEntry(planNameFromFileName(fileName) || nextPlanName(plans), loaded)
   commitIndex([...plans, entry], entry.id, true, storedLast)
   useBlockStore.getState().setAppState(clonePlan(appState))
   return { type: 'ok' }
@@ -1035,16 +1119,17 @@ export function importPlanAsNew(appState: AppState, sourceId: string, fileName: 
 
 /**
  * Move older plan layouts into the plan list, then subscribe to block store
- * changes and auto-save to localStorage on each change, activate a data set's
- * plans whenever it finishes loading, and merge the plan list other tabs write
- * (`storage` events on the list key). Returns an unsubscribe function for
- * cleanup.
+ * changes and auto-save to localStorage on each change, and merge the plan list
+ * other tabs write (`storage` events on the list key). Returns an unsubscribe
+ * function for cleanup.
  *
- * Call this once at app startup. No plan is loaded until game data is.
+ * Call this once at app startup. It opens nothing: `openStartPlan` does, which
+ * loads the plan's game data.
  */
 export function initAppStatePersistence(): () => void {
   const { index, written } = migratePlanStorage()
-  usePlansStore.setState({ sourceId: null, plans: index.plans, activePlanId: null })
+  usePlansStore.setState({ sourceId: null, plans: index.plans, activePlanId: null, opening: null })
+  startLastPlanId = index.lastPlanId
   if (!written) markUnwritten()
 
   const unsubBlocks = useBlockStore.subscribe((state, prevState) => {
@@ -1057,15 +1142,6 @@ export function initAppStatePersistence(): () => void {
       saveAppState()
     }
   })
-  const unsubGameData = useGameDataStore.subscribe((state) => {
-    if (state.status.type === 'loaded') {
-      activateDataSet(state.status.sourceId)
-      // Re-loading the active data set skips activation; catch up with what other tabs stored meanwhile.
-      syncPlanIndex()
-    }
-  })
-  const { status } = useGameDataStore.getState()
-  if (status.type === 'loaded') activateDataSet(status.sourceId)
 
   const onStorage = (e: StorageEvent) => {
     if (e.storageArea === localStorage && e.key === PLAN_LIST_KEY) syncPlanIndex()
@@ -1074,9 +1150,8 @@ export function initAppStatePersistence(): () => void {
 
   return () => {
     unsubBlocks()
-    unsubGameData()
     if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
-    usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null })
+    usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null, opening: null })
     resetTabState()
   }
 }

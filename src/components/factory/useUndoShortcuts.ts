@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useBlockStore, selectCanUndo, selectCanRedo } from '../../store/blockStore'
 import { isUndoBlockedByOverlay } from './sidePanel/useDismiss'
+import { usePlansStore } from '../../store/plansStore'
 
 /** Whether the platform uses Cmd (not Ctrl) as its shortcut key. */
 function isApplePlatform(): boolean {
@@ -56,6 +57,8 @@ export function useUndoShortcuts(): void {
       if (e.defaultPrevented || e.isComposing || e.repeat) return
       if (isTextTarget(e.target)) return
       if (isUndoBlockedByOverlay()) return
+      // While a plan opens or failed to open, the block store still holds the previous plan: its history is not the user's to spend.
+      if (usePlansStore.getState().opening !== null) return
       const action = undoShortcutOf(e)
       if (!action) return
       const state = useBlockStore.getState()

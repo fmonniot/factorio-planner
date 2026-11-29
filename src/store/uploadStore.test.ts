@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { listUploadIds, loadUpload, saveUpload, removeUpload, uploadSourceId, UploadsBlockedError } from './uploadStore'
+import { listUploadIds, loadUpload, saveUpload, removeUpload, uploadSourceId, UploadsBlockedError, storeUploadedFile, describeUploadError, uploadMismatchReason } from './uploadStore'
+import { GameDataLoadError } from '../data/loader'
 import { customPlanSourceId } from './sourceId'
 import { useGameDataStore } from './gameDataStore'
 import { makeFakeIndexedDb, type FakeIndexedDbOptions } from '../test/fakeIndexedDb'
@@ -142,6 +143,46 @@ describe('uploadStore', () => {
     it('throws for invalid JSON and for a file that fails validation', () => {
       expect(() => uploadSourceId('nope', 'f.json')).toThrow(SyntaxError)
       expect(() => uploadSourceId('{}', 'f.json')).toThrow(/Invalid game data/)
+    })
+  })
+
+  describe('storeUploadedFile', () => {
+    it('stores the file under its source id and resolves the id', async () => {
+      const fake = stub()
+      const json = JSON.stringify(makeMenuGameData())
+      const id = await storeUploadedFile(new File([json], 'f.json'))
+      expect(id).toBe(uploadSourceId(json, 'f.json'))
+      expect(fake.records.get(id)).toMatchObject({ filename: 'f.json', json })
+    })
+
+    it('stores nothing for an invalid file and throws', async () => {
+      const fake = stub()
+      await expect(storeUploadedFile(new File(['{}'], 'f.json'))).rejects.toThrow(/Invalid game data/)
+      await expect(storeUploadedFile(new File(['nope'], 'f.json'))).rejects.toBeInstanceOf(SyntaxError)
+      expect(fake.records.size).toBe(0)
+    })
+  })
+
+  describe('describeUploadError', () => {
+    it('words each kind of failure', () => {
+      expect(describeUploadError(new GameDataLoadError([{ path: 'items', message: 'Required' }]))).toBe('Invalid game data:\nitems: Required')
+      expect(describeUploadError(new SyntaxError('Unexpected token'))).toBe('Invalid JSON: Unexpected token')
+      expect(describeUploadError(new Error('disk full'))).toBe('Could not store the uploaded file: disk full')
+    })
+  })
+
+  describe('uploadMismatchReason', () => {
+    const a = 'custom:a.json#0000000a'
+    it('is null for the very same file', () => {
+      expect(uploadMismatchReason(a, a)).toBeNull()
+    })
+
+    it('names both file names when they differ', () => {
+      expect(uploadMismatchReason(a, 'custom:b.json#0000000a')).toBe('This plan was made with "a.json"; the file you picked is called "b.json".')
+    })
+
+    it('says the mod set differs when only the fingerprint does', () => {
+      expect(uploadMismatchReason(a, 'custom:a.json#0000000b')).toBe('"a.json" has a different mod set than the file this plan was made with.')
     })
   })
 

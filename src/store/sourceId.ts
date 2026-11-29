@@ -17,7 +17,7 @@ export const PLAN_KEY_PREFIX = 'factorio-planner:plan:'
  */
 export const PLAN_LIST_KEY = 'factorio-planner:plans'
 
-/** Key of the data set the planner loads on start. */
+/** Key of the data set an older version loaded on start. Read by the migration of older layouts only; the app never writes it and the key is left in storage. */
 export const GAME_DATA_SOURCE_KEY = 'factorio-planner:game-data-source'
 
 /** Suffix of the key an unreadable stored value is moved to, so it stays recoverable. */
