@@ -2188,6 +2188,22 @@ describe('openPlan', () => {
     await expect(chooseDataSetFor('a', 'nullius')).resolves.toEqual({ type: 'error', message: 'That plan no longer exists.' })
   })
 
+  it('keeps the game picked for a plan with none when the list cannot be written', async () => {
+    unsub()
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: null, plans: [{ id: 'a', name: 'A', dataSet: null, updatedAt: T0 }] })
+    store[planKey('a')] = planBody('Unstamped')
+    unsub = initAppStatePersistence()
+    await openStartPlan()
+    const allow = refuseWrites(k => k === PLAN_LIST_KEY)
+    try {
+      await expect(chooseDataSetFor('a', 'nullius')).resolves.toEqual({ type: 'opened' })
+      expect(state().opening).toBeNull()
+      expect(state().plans.map(p => p.dataSet)).toEqual(['nullius'])
+    } finally {
+      allow()
+    }
+  })
+
   it('refuses a plan that is not listed and leaves the state alone', async () => {
     seedTwo()
     const before = state()
@@ -2271,11 +2287,12 @@ describe('openPlan', () => {
 
     it('loads an upload through its stored record', async () => {
       stubUploads({ [UP_ID]: upRecord })
+      const importGameData = vi.spyOn(useGameDataStore.getState(), 'importGameData')
       await expect(createPlanFor(UP_ID, { reload: true })).resolves.toEqual({ type: 'opened' })
       expect(state().sourceId).toBe(UP_ID)
       const status = useGameDataStore.getState().status
       expect(status.type === 'loaded' && status.sourceId).toBe(UP_ID)
-      expect(UP_ID).toBe(customSourceId('mine.json') + UP_ID.slice(customSourceId('mine.json').length))
+      expect(importGameData).toHaveBeenCalledWith(UP_JSON, customSourceId('mine.json'))
     })
   })
 

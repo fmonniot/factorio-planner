@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Modal } from './Modal'
 import { DataSetChoice } from './DataSetChoice'
 import { createPlanFor, type OpenPlanResult } from '../store/persistence'
@@ -7,10 +7,17 @@ import { createPlanFor, type OpenPlanResult } from '../store/persistence'
 export function NewPlanDialog({ onClose }: { onClose: () => void }) {
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Cancel (or Escape) while the data loads closes the dialog; the late result must not close, or write into, what is open by then.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   function run(result: Promise<OpenPlanResult>) {
     setBusy(true)
     void result.then(r => {
+      if (!mounted.current) return
       // Opened, failed (the opening screen shows why) and superseded all leave the dialog's job done.
       if (r.type === 'error') { setMessage(r.message); setBusy(false) } else onClose()
     })

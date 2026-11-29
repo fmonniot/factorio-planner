@@ -38,6 +38,8 @@ const EXPORT_SLUG_MAX_LENGTH = 40
 // Per-tab bookkeeping.
 /** Plans listed in memory only because storage refused the list write: a sync keeps them instead of treating them as deleted elsewhere. */
 const pending = new Set<string>()
+/** Data sets picked for plans that had none, while the stored list could not take the stamp: the stored `null` must not undo the pick. */
+const pendingStamps = new Map<string, string>()
 /** The stored list as last read or written, so an unchanged one is not parsed again on every autosave. */
 let lastSynced: { raw: string; lastPlanId: string | null } | null = null
 /** Bumped by every `openPlan` (after its save and merge): a load that ends after a later one began is dropped. */
@@ -47,6 +49,7 @@ let startLastPlanId: string | null = null
 
 function resetTabState(): void {
   pending.clear()
+  pendingStamps.clear()
   lastSynced = null
   openSeq++
   startLastPlanId = null
@@ -340,7 +343,12 @@ function samePlans(a: readonly PlanEntry[], b: readonly PlanEntry[]): boolean {
 function mergeStored(stored: PlanEntry[], memory: PlanEntry[]): PlanEntry[] {
   const storedIds = new Set(stored.map(p => p.id))
   for (const id of pending) if (storedIds.has(id)) pending.delete(id)
-  const plans = [...stored]
+  const plans = stored.map(p => {
+    const stamp = pendingStamps.get(p.id)
+    if (stamp === undefined) return p
+    if (p.dataSet !== null) { pendingStamps.delete(p.id); return p }
+    return { ...p, dataSet: stamp }
+  })
   for (const entry of memory) {
     if (!pending.has(entry.id)) continue
     let pos = plans.length
@@ -383,7 +391,7 @@ function writeIndex(lastPlanId: string | null): boolean {
 
 /** Write the list; when storage refuses, remember which plans are then only in memory so a sync keeps them. */
 function persistIndex(lastPlanId: string | null): void {
-  if (writeIndex(lastPlanId)) pending.clear()
+  if (writeIndex(lastPlanId)) { pending.clear(); pendingStamps.clear() }
   else markUnwritten()
 }
 
@@ -808,7 +816,7 @@ async function loadDataSet(dataSet: string, seq: number): Promise<LoadDataSetRes
   if (bundled) {
     await useGameDataStore.getState().importGameDataUrl(bundled.url, bundled.id)
   } else if (isCustomSourceId(dataSet)) {
-    useGameDataStore.setState({ status: { type: 'loading' } })
+    useGameDataStore.getState().markLoading()
     let up: Awaited<ReturnType<typeof loadUpload>>
     try {
       up = await loadUpload(dataSet)
@@ -929,6 +937,7 @@ export function chooseDataSetFor(planId: string, dataSet: string, opts: { reload
   const { plans, activePlanId } = usePlansStore.getState()
   const entry = plans.find(p => p.id === planId)
   if (!entry || entry.dataSet !== null) return Promise.resolve({ type: 'error', message: PLAN_GONE })
+  pendingStamps.set(planId, id)
   commitIndex(plans.map(p => (p.id === planId ? { ...p, dataSet: id } : p)), activePlanId, false, storedLast)
   return openPlan(planId, { saveCurrent: false, reload: opts.reload })
 }

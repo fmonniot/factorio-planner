@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import path from 'path'
 import { expect, type Page } from '@playwright/test'
-import { openAppMenu, appStarted } from './appMenu'
+import { openAppMenu, appStarted, expectPlanOpen } from './appMenu'
 
 const DB_NAME = 'factorio-planner'
 const STORE = 'game-data'
@@ -39,9 +39,9 @@ export async function uploadFile(page: Page, name: string, json: string): Promis
     page.getByRole('button', { name: 'Upload game data…' }).click(),
   ])
   await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(json) })
-  await expect(page.getByTestId('plan-opening')).toBeHidden({ timeout: 30000 })
-  await expect(page.getByText('Load game data to begin')).not.toBeVisible({ timeout: 15000 })
-  await expect(page.getByRole('heading', { name: 'New plan' })).toBeHidden()
+  // The dialog closes once the new plan's open has ended, so the plan open before it cannot satisfy the wait below.
+  if (!firstVisit) await expect(page.getByRole('heading', { name: 'New plan' })).toBeHidden({ timeout: 30000 })
+  await expectPlanOpen(page)
 }
 
 /** Delete the uploads database. The page must not have it open (a reload follows). */

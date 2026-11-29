@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NewPlanDialog } from './NewPlanDialog'
 import * as persistence from '../store/persistence'
@@ -56,5 +56,19 @@ describe('NewPlanDialog', () => {
     render(<NewPlanDialog onClose={onClose} />)
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('does not close again when the load ends after Cancel', async () => {
+    let finish!: (r: { type: 'opened' }) => void
+    vi.spyOn(persistence, 'createPlanFor').mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const onClose = vi.fn()
+    render(<NewPlanDialog onClose={onClose} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Nullius' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    cleanup()
+    finish({ type: 'opened' })
+    await new Promise(r => setTimeout(r, 0))
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

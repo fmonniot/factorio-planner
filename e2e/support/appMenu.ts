@@ -21,11 +21,26 @@ export async function appStarted(page: Page): Promise<void> {
   await expect(page.getByText('Load game data to begin').or(page.getByRole('button', { name: /^Plan: / }))).toBeVisible({ timeout: 15000 })
 }
 
-/** Wait until no plan is opening (the data set loaded, or the editor is showing) and the first-visit picker is gone. */
-async function expectOpened(page: Page): Promise<void> {
-  await expect(page.getByTestId('plan-opening')).toBeHidden({ timeout: 15000 })
-  await expect(page.getByText('Load game data to begin')).not.toBeVisible({ timeout: 15000 })
+/** The trigger's label suffixes of a plan that has not opened (see `WorkspaceMenu`). */
+const NOT_OPEN_SUFFIX = /, (loading|error loading data|game data file needed|choose its game)(\. .*)?$/
+
+/**
+ * Wait for the positive signal that a plan is open: the workspace trigger reads `Plan: <name>` without a loading,
+ * error, file-needed or choose-its-game suffix, and the opening screen is gone. Waiting for something to disappear
+ * is not enough: it also passes before the plan has begun to open, and on a failed open.
+ */
+export async function expectPlanOpen(page: Page, opts: { timeout?: number } = {}): Promise<void> {
+  const timeout = opts.timeout ?? 30000
+  await expect.poll(async () => {
+    const trigger = page.getByRole('button', { name: /^Plan: / })
+    if (await trigger.count() === 0) return 'no plan trigger'
+    const label = (await trigger.first().getAttribute('aria-label')) ?? ''
+    return NOT_OPEN_SUFFIX.test(label) ? label : 'open'
+  }, { message: 'the plan opens', timeout }).toBe('open')
+  await expect(page.getByTestId('plan-opening')).toBeHidden({ timeout })
 }
+
+const expectOpened = (page: Page) => expectPlanOpen(page)
 
 /**
  * Work on a plan of a bundled data set and wait for it to load. On a first visit this picks the game in the start
@@ -66,6 +81,7 @@ export async function newPlan(page: Page, label: string): Promise<void> {
  * `name`. Leaves the menu closed.
  */
 export async function expectDataset(page: Page, name: string | null, opts?: { timeout?: number }): Promise<void> {
+  if (name) await expectPlanOpen(page, opts)
   const menu = await openAppMenu(page)
   if (name) {
     await expect(menu.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveAccessibleDescription(name, opts)

@@ -1,4 +1,5 @@
-import { expect, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
+import { expectPlanOpen } from './appMenu'
 import fs from 'fs'
 import { normalizeDatasetId, planKey, PLAN_LIST_KEY } from '../../src/store/sourceId'
 
@@ -50,7 +51,7 @@ export async function loadPlanFixture(
     },
   )
   await page.goto('./')
-  if (opts.waitForOpen !== false) await expect(page.getByTestId('plan-opening')).toBeHidden({ timeout: 30000 })
+  if (opts.waitForOpen !== false) await expectPlanOpen(page)
 }
 
 /** The plan the last tab opened, as saved in localStorage (parsed JSON); throws unless it belongs to `sourceId`. */

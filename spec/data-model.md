@@ -600,7 +600,7 @@ list, loading its data set when it differs (a fresh "Plan 1" of the open data se
 memory-only until written); edits are autosaved, and the autosave syncs first so it never recreates the deleted
 plan's key; a tab whose open plan was deleted while another opened is told so by the opening screen. The sync does not depend on the game data status.
 Plans that storage refused to list (quota exceeded) stay in this tab's memory until a later write
-succeeds, and are not treated as deleted elsewhere. Plans of no data set stay without one in every tab until their
+succeeds, and are not treated as deleted elsewhere; the same holds for the game picked for a plan that had none (the stored `null` does not undo the pick). Plans of no data set stay without one in every tab until their
 game is chosen. An
 unreadable list is recovered at startup; a tab that finds it unreadable when it writes keeps a
 `<listKey>:corrupt` copy and adds the plans found under their keys (no data set) before writing. Limitations: a

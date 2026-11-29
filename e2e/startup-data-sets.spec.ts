@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test'
 import path from 'path'
-import { selectDataset, expectDataset, openAppMenu, closeAppMenu, menuTrigger, newPlan } from './support/appMenu'
+import { selectDataset, expectDataset, expectPlanOpen, openAppMenu, closeAppMenu, menuTrigger, newPlan } from './support/appMenu'
 import { renameActivePlan, planNames, switchToPlan, deleteActivePlan } from './support/planMenu'
 import {
   clearUploads, seedUpload, seedLegacyUpload, storedUploads, uploadFile, nulliusJson, withVersion, withExtraMod,
@@ -62,14 +62,14 @@ test.describe('startup and data sets', () => {
 
   test('reload opens the plan the last tab had open and loads its data set', async ({ page }) => {
     await seedList(page, [{ id: 'n', name: 'Iron', dataSet: 'nullius' }], 'n')
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expectDataset(page, 'Nullius')
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Iron')
   })
 
   test('a plan stamped with the old kompetenz-seablock/ id still loads Seablock', async ({ page }) => {
     await seedList(page, [{ id: 's', name: 'Sea', dataSet: 'kompetenz-seablock/' }], 's')
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expectDataset(page, 'Seablock')
     await expect(page.getByText('Error loading data')).not.toBeVisible()
   })
@@ -79,7 +79,7 @@ test.describe('startup and data sets', () => {
       { id: 'a', name: 'Old', dataSet: 'nullius', updatedAt: '2026-01-01T00:00:00.000Z' },
       { id: 'b', name: 'Newer', dataSet: 'kompetenz-seablock', updatedAt: '2026-02-01T00:00:00.000Z' },
     ], null)
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Newer')
   })
 
@@ -89,7 +89,7 @@ test.describe('startup and data sets', () => {
       { id: 'n', name: 'Iron', dataSet: 'nullius' },
       { id: 's', name: 'Sea', dataSet: 'kompetenz-seablock' },
     ], 's')
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expectDataset(page, 'Seablock')
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Sea')
     expect(await page.evaluate((key) => localStorage.getItem(key), SOURCE_KEY)).toBe('nullius')
@@ -104,7 +104,7 @@ test.describe('startup and data sets', () => {
     await expect(page.getByRole('status')).toHaveText(/Loading Seablock…/)
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Plan 2, loading')
     seablock.release()
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expectDataset(page, 'Seablock')
     expect(await planNames(page)).toEqual(['Plan 1', 'Plan 2'])
 
@@ -112,11 +112,11 @@ test.describe('startup and data sets', () => {
     await openAppMenu(page).then(m => m.getByRole('menuitemradio', { name: 'Plan 1', exact: true }).click())
     await expect(page.getByRole('status')).toHaveText(/Loading Nullius…/)
     nullius.release()
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expectDataset(page, 'Nullius')
 
     await page.reload()
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Plan 1')
   })
 
@@ -134,7 +134,7 @@ test.describe('startup and data sets', () => {
     const id = customPlanSourceId(FILENAME, JSON.parse(json).modSet)
     await seedUpload(page, id, json, FILENAME)
     await seedList(page, [{ id: 'u', name: 'Upload plan', dataSet: id }], 'u')
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expectDataset(page, FILENAME)
   })
 
@@ -148,7 +148,7 @@ test.describe('startup and data sets', () => {
       localStorage.setItem(key, JSON.stringify({ blocks: [], activeBlockId: null }))
     }, { listKey: PLAN_LIST_KEY, key: planKey('legacy'), id })
     await page.reload()
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expectDataset(page, FILENAME)
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Legacy plan')
     const stored = await storedUploads(page)
@@ -173,7 +173,7 @@ test.describe('startup and data sets', () => {
     await renameActivePlan(page, 'Plan B')
 
     await page.reload()
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Plan B')
     await expectDataset(page, 'b.json')
     expect(await planNames(page)).toEqual(['Plan A', 'Plan B'])
@@ -229,7 +229,7 @@ test.describe('startup and data sets', () => {
     expect(await storedUploads(page)).toHaveLength(0)
 
     await pick('mine.json', json)
-    await expect(opening(page)).toBeHidden({ timeout: 30000 })
+    await expectPlanOpen(page)
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Mine plan')
     expect(await storedUploads(page)).toHaveLength(1)
   })
@@ -245,14 +245,14 @@ test.describe('startup and data sets', () => {
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Sea, error loading data')
 
     await opening(page).getByRole('button', { name: /^Iron/ }).click()
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Iron')
 
     await openAppMenu(page).then(m => m.getByRole('menuitemradio', { name: 'Sea', exact: true }).click())
     await expect(opening(page).getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 15000 })
     await page.unroute('**/data/kompetenz-seablock/game-data.json')
     await opening(page).getByRole('button', { name: 'Retry' }).click()
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expectDataset(page, 'Seablock')
   })
 
@@ -261,7 +261,7 @@ test.describe('startup and data sets', () => {
     await uploadFile(page, 'mine.json', nulliusJson())
     expect(await storedUploads(page)).toHaveLength(1)
     await deleteActivePlan(page)
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Plan 1')
     await expect.poll(async () => (await storedUploads(page)).length).toBe(0)
   })
@@ -271,7 +271,7 @@ test.describe('startup and data sets', () => {
     await expect(opening(page).getByRole('heading', { name: 'Which game is this plan for?' })).toBeVisible()
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Old plan, choose its game')
     await opening(page).getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Nullius', exact: true }).click()
-    await expect(opening(page)).toBeHidden({ timeout: 15000 })
+    await expectPlanOpen(page)
     await expectDataset(page, 'Nullius')
     const dataSets = await page.evaluate((key) => (JSON.parse(localStorage.getItem(key)!) as { plans: { dataSet: string | null }[] }).plans.map(p => p.dataSet), PLAN_LIST_KEY)
     expect(dataSets).toEqual(['nullius'])
@@ -281,5 +281,15 @@ test.describe('startup and data sets', () => {
     await selectDataset(page, 'Nullius')
     await newPlan(page, 'Nullius')
     expect(await planNames(page)).toEqual(['Plan 1', 'Plan 2'])
+  })
+
+  test('the open helpers fail when the bundle cannot be loaded', async ({ page }) => {
+    await page.route('**/data/kompetenz-seablock/game-data.json', route => route.fulfill({ status: 404, body: 'nope' }))
+    await seedList(page, [{ id: 's', name: 'Sea', dataSet: 'kompetenz-seablock' }], 's')
+    await expect(opening(page).getByRole('alert')).toBeVisible({ timeout: 15000 })
+    await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Sea, error loading data')
+    // The checked menu item still reads Seablock, and the old waits passed here; the positive wait must not.
+    await expect(expectPlanOpen(page, { timeout: 2000 })).rejects.toThrow()
+    await expect(expectDataset(page, 'Seablock', { timeout: 2000 })).rejects.toThrow()
   })
 })
