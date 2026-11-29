@@ -24,5 +24,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test-setup.ts", "src/test/**/*.ts"]
+  "include": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test-setup.ts", "src/test-setup-dom.ts", "src/test/**/*.ts"]
 }
