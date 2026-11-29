@@ -359,21 +359,25 @@ describe('layoutBlockGraph', () => {
     expect(Number.isFinite(layout.width) && Number.isFinite(layout.height)).toBe(true)
   })
 
-  it('lays out a 120-block chain with skip connections within a bounded time', () => {
+  it('lays out a 120-block chain with skip connections with a bounded amount of work', () => {
     // Every block takes several earlier ones: one long chain with many dummy vertices and segments.
     const plan = Array.from({ length: 120 }, (_, i) =>
       block(`B${i}`, [1, 2 + (i * 7) % 5, 4 + (i * 13) % 9, 8 + (i * 5) % 12, 12 + (i * 11) % 30, 20 + (i * 3) % 40].filter(k => i >= k).map(k => `B${i - k}`)))
-    // Wall-clock time is noisy on a shared CI runner (the whole suite runs in parallel), so take the best of a few runs and
-    // keep the budget about 6x the ~225 ms a quiet machine needs: it still catches an algorithmic blow-up (seconds), not a busy runner.
-    let elapsed = Infinity
-    let layout = layoutBlockGraph(plan)
-    for (let run = 0; run < 3; run++) {
-      const start = performance.now()
-      layout = layoutBlockGraph(plan)
-      elapsed = Math.min(elapsed, performance.now() - start)
-    }
+    const layout = layoutBlockGraph(plan)
     expect(Object.keys(layout.nodes)).toHaveLength(120)
-    expect(elapsed, `layout took ${Math.round(elapsed)} ms at best of 3`).toBeLessThan(1500)
+    // A wall-clock budget fails on a busy machine, so bound the work instead. The layout's cost is its dummy vertices (one per
+    // skipped column of each edge) and, in every crossing count, the pairs of segments between two adjacent columns. An
+    // algorithmic blow-up (more vertices or more segments than the graph needs) breaks these counts; a loaded runner cannot.
+    const forward = layout.edges.filter(e => !e.back)
+    const dummies = forward.reduce((n, e) => n + (e.points.length - 2) / 2, 0)
+    const perGap = new Map<number, number>()
+    for (const e of forward) {
+      for (let c = layout.nodes[e.from].column; c < layout.nodes[e.to].column; c++) perGap.set(c, (perGap.get(c) ?? 0) + 1)
+    }
+    const pairsPerCount = [...perGap.values()].reduce((n, k) => n + (k * (k - 1)) / 2, 0)
+    expect(forward.length, 'forward edges').toBe(610)
+    expect(dummies, 'dummy vertices').toBe(7530)
+    expect(pairsPerCount, 'segment pairs per crossing count').toBeLessThan(340_000)
   })
 
   it('keeps a bigger gap between blocks than between a block and a routed edge', () => {
