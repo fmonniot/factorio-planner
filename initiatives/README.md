@@ -24,6 +24,7 @@ For timeless reference docs (system-as-it-is), see [../spec/](../spec/).
 | Backlog                     | —        | [backlog.md](backlog.md)                               |
 | Share a plan by URL         | Future   | [share-by-url/](share-by-url/)                         |
 | Surplus-aware objective     | Future   | [surplus-aware-objective/](surplus-aware-objective/plan.md) |
+| Plans first: the plan is the only thing the player picks | Future | [plans-first/](plans-first/plan.md) |
 | One Factory overview: graph, matrix, power and areas | Shipped | [archive/factory-overview/](archive/factory-overview/plan.md) |
 | Power across every block | Shipped | [archive/power-overview/](archive/power-overview/plan.md) |
 | Less text: facts instead of prose | Shipped | [archive/less-text/](archive/less-text/plan.md) |
