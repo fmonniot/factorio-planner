@@ -363,21 +363,16 @@ describe('layoutBlockGraph', () => {
     // Every block takes several earlier ones: one long chain with many dummy vertices and segments.
     const plan = Array.from({ length: 120 }, (_, i) =>
       block(`B${i}`, [1, 2 + (i * 7) % 5, 4 + (i * 13) % 9, 8 + (i * 5) % 12, 12 + (i * 11) % 30, 20 + (i * 3) % 40].filter(k => i >= k).map(k => `B${i - k}`)))
-    const layout = layoutBlockGraph(plan)
+    const stats = { steps: 0 }
+    const layout = layoutBlockGraph(plan, stats)
     expect(Object.keys(layout.nodes)).toHaveLength(120)
-    // A wall-clock budget fails on a busy machine, so bound the work instead. The layout's cost is its dummy vertices (one per
-    // skipped column of each edge) and, in every crossing count, the pairs of segments between two adjacent columns. An
-    // algorithmic blow-up (more vertices or more segments than the graph needs) breaks these counts; a loaded runner cannot.
-    const forward = layout.edges.filter(e => !e.back)
-    const dummies = forward.reduce((n, e) => n + (e.points.length - 2) / 2, 0)
-    const perGap = new Map<number, number>()
-    for (const e of forward) {
-      for (let c = layout.nodes[e.from].column; c < layout.nodes[e.to].column; c++) perGap.set(c, (perGap.get(c) ?? 0) + 1)
-    }
-    const pairsPerCount = [...perGap.values()].reduce((n, k) => n + (k * (k - 1)) / 2, 0)
-    expect(forward.length, 'forward edges').toBe(610)
-    expect(dummies, 'dummy vertices').toBe(7530)
-    expect(pairsPerCount, 'segment pairs per crossing count').toBeLessThan(340_000)
+    // A wall-clock budget fails on a busy machine, so bound the work instead: the segment pairs the crossing counts and the
+    // transposition passes compare (what dominates the layout's cost), and the dummy vertices (one per skipped column of each
+    // edge). More sweeps, more passes, or more vertices than the graph needs all raise them; a loaded runner cannot.
+    // Measured: 7.84 million steps (cap about 1.5x) and 7530 dummy vertices (cap about 1.1x); the caps leave room for a better heuristic, not for a blow-up.
+    const dummies = layout.edges.filter(e => !e.back).reduce((n, e) => n + (e.points.length - 2) / 2, 0)
+    expect(dummies, 'dummy vertices').toBeLessThanOrEqual(8_000)
+    expect(stats.steps, 'segment pairs compared').toBeLessThanOrEqual(12_000_000)
   })
 
   it('keeps a bigger gap between blocks than between a block and a routed edge', () => {
