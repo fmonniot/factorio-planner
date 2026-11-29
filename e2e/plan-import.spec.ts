@@ -285,16 +285,17 @@ test.describe('Plan import from the library', () => {
       await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Seablock', exact: true }).click()
       await expect(page.getByRole('status')).toContainText('Reading the game data')
       const response = page.waitForResponse('**/data/kompetenz-seablock/game-data.json')
+      response.catch(() => {})
       await page.getByRole('button', { name: 'Cancel' }).click()
       await expect(page.getByRole('status')).toBeHidden()
       release()
-      await response
+      await (await response).finished()
     } finally {
       release()
     }
-    // Cancel only drops the result, so the fetch completes. Dropping the stale result is a negative: give the parse of
-    // the 4.8 MB bundle time to land before checking nothing was imported.
-    await page.waitForTimeout(500)
+    // Cancel only drops the result, so the fetch completes: the body is in once `finished()` resolves. Parsing it and
+    // landing a stale result is the negative, and only waiting shows it, so keep a margin as long as the old test's.
+    await page.waitForTimeout(1000)
     await expect(libraryView(page)).toBeVisible()
     await expect(page.getByTestId('plan-row')).toHaveCount(0)
   })

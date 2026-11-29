@@ -86,13 +86,17 @@ async function addGoal(page: Page) {
 
 /**
  * The planner sends in order on one socket, so every frame it sent before this Send is in `bridge.received` once the
- * Send's snapshot is. Returns those earlier frames (the barrier snapshot itself is left out).
+ * Send's snapshot is. That says nothing of a frame it sends later (a pending 300 ms rebuild debounce), so the barrier
+ * is followed by a quiet window. Returns every frame received other than the barrier snapshot.
  */
 async function flushFrames(page: Page, bridge: FakeBridge): Promise<Received[]> {
   const before = bridge.snapshots().length
   await (await openViewer(page)).getByRole('button', { name: 'Send to Factorio' }).click()
   await expect.poll(() => bridge.snapshots().length).toBe(before + 1)
-  return bridge.received.slice(0, bridge.received.findLastIndex(r => r.kind === 'snapshot'))
+  // A late duplicate announce or snapshot would land after the barrier: only waiting can show it.
+  await page.waitForTimeout(QUIET_MS)
+  const barrier = bridge.snapshots()[before]
+  return bridge.received.filter(r => r !== barrier)
 }
 
 /** How long a negative check waits where nothing ordered can say "it would have happened by now": the wait is the assertion. */
@@ -100,9 +104,10 @@ const QUIET_MS = 500
 
 /**
  * Stops the bridge, waits until the planner has noticed (so its 5 s retry timer is armed), restarts it and jumps the
- * page's fake clock past the retry. Clears what the bridge recorded unless `clear` is false. The test must have called `page.clock.install()` before the page loaded.
+ * page's fake clock past the retry. Clears what the bridge recorded unless `clear` is false. The describe blocks that
+ * use it install `page.clock` in a `beforeEach`, before the page loads.
  */
-async function restartBridge(page: Page, status: Record<string, unknown>, clear = true) {
+async function restartBridge(page: Page, status: Record<string, unknown>, { clear = true }: { clear?: boolean } = {}) {
   await bridge.stop()
   await expectBadge(page, 'No bridge')
   if (clear) bridge.clear()
@@ -145,8 +150,8 @@ test.describe('In-game viewer connection', () => {
     await expect.poll(() => bridge.announces().length).toBe(1)
     bridge.clear()
     await openLibrary(page)
-    // Only the 300 ms viewer debounce armed by closing the plan could send.
-    await page.waitForTimeout(QUIET_MS)
+    // The 300 ms viewer debounce armed by closing the plan, its rebuild and the round trip must all fit: keep a full second.
+    await page.waitForTimeout(1000)
     expect(bridge.announces()).toHaveLength(0)
     expect(bridge.snapshots()).toHaveLength(0)
 
@@ -224,7 +229,8 @@ test.describe('In-game viewer connection', () => {
     await addGoal(page)
     await expect.poll(() => bridge.announces().length).toBe(1)
     expect(bridge.announces()[0].id).not.toBe('')
-    // `deliver()` picks announce or snapshot in one transition, so the announce is the signal: a snapshot would be there.
+    // A regression could announce and then send the snapshot, so seeing the announce proves nothing yet.
+    await page.waitForTimeout(300)
     expect(bridge.snapshots()).toHaveLength(0)
   })
 
@@ -391,6 +397,9 @@ test.describe('In-game viewer connection, after switching off', () => {
 })
 
 test.describe('In-game viewer errors', () => {
+  // `restartBridge` and the reconnect tests jump the fake clock past the planner's 5 s retry; time still flows meanwhile.
+  test.beforeEach(async ({ page }) => { await page.clock.install() })
+
   test('says so when the bridge sends a status it cannot read, and does not hang on Connecting', async ({ page }) => {
     await bridge.stop()
     await bridge.restart({ type: 'status', protocol: 1, mod: 'oops' })
@@ -416,7 +425,6 @@ test.describe('In-game viewer errors', () => {
   })
 
   test('shows a bridge error in plain words and forgets the refused bytes', async ({ page }) => {
-    await page.clock.install()
     await openApp(page)
     await switchOn(page, bridge)
     await expect.poll(() => bridge.announces().length).toBe(1)
@@ -431,7 +439,7 @@ test.describe('In-game viewer errors', () => {
 
     // A restart gives an empty bridge, and the refused bytes are not restored onto it.
     bridge.answerWithError = null
-    await restartBridge(page, NO_GAME, false)
+    await restartBridge(page, NO_GAME, { clear: false })
     await expect.poll(() => bridge.connections, { timeout: 10_000 }).toBe(2)
     await expectBadge(page, 'Bridge, no game', 12_000)
     await expect.poll(() => bridge.announces().length).toBeGreaterThan(1)
@@ -449,7 +457,6 @@ test.describe('In-game viewer errors', () => {
 
   /** A restore snapshot and an announce go out back to back after a reconnect; `refuse` sets what the bridge refuses. */
   async function reconnectWithRestoreAndAnnounce(page: Page, refuse: () => void) {
-    await page.clock.install()
     await openApp(page)
     await switchOn(page, bridge)
     await expect.poll(() => bridge.announces().length).toBe(1)
@@ -494,7 +501,8 @@ test.describe('In-game viewer errors', () => {
     bridge.answerWithError = null
     await restartBridge(page, NO_GAME)
     await expect.poll(() => bridge.announces().length, { timeout: 12_000 }).toBeGreaterThan(0)
-    // A wrongly resent restore snapshot goes out in the same dispatch, before the announce: it is already recorded.
+    // A wrongly resent restore snapshot could follow the announce, so seeing the announce proves nothing yet.
+    await page.waitForTimeout(300)
     expect(bridge.snapshots()).toHaveLength(0)
   })
 
@@ -508,7 +516,8 @@ test.describe('In-game viewer errors', () => {
     bridge.answerWithError = null
     await restartBridge(page, NO_GAME)
     await expect.poll(() => bridge.announces().length, { timeout: 12_000 }).toBeGreaterThan(0)
-    // A wrongly resent restore snapshot goes out in the same dispatch, before the announce: it is already recorded.
+    // A wrongly resent restore snapshot could follow the announce, so seeing the announce proves nothing yet.
+    await page.waitForTimeout(300)
     expect(bridge.snapshots()).toHaveLength(0)
   })
 
@@ -542,8 +551,9 @@ test.describe('In-game viewer errors', () => {
 })
 
 test.describe('In-game viewer reconnection', () => {
+  test.beforeEach(async ({ page }) => { await page.clock.install() })
+
   test('retries until the bridge is there', async ({ page }) => {
-    await page.clock.install()
     const down = await startFakeBridge(NO_GAME)
     const url = down.url
     await down.stop()
@@ -565,7 +575,6 @@ test.describe('In-game viewer reconnection', () => {
   })
 
   test('restores the last bytes sent onto an empty bridge after a restart', async ({ page }) => {
-    await page.clock.install()
     await openApp(page)
     await switchOn(page, bridge)
     await expect.poll(() => bridge.announces().length).toBe(1)
@@ -585,7 +594,6 @@ test.describe('In-game viewer reconnection', () => {
   })
 
   test('announces a plan edited since the bytes it restores', async ({ page }) => {
-    await page.clock.install()
     await openApp(page)
     await switchOn(page, bridge)
     await expect.poll(() => bridge.announces().length).toBe(1)
@@ -607,7 +615,6 @@ test.describe('In-game viewer reconnection', () => {
   })
 
   test('does not restore onto a bridge that holds something', async ({ page }) => {
-    await page.clock.install()
     await openApp(page)
     await switchOn(page, bridge)
     await expect.poll(() => bridge.announces().length).toBe(1)

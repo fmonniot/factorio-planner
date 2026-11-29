@@ -2,7 +2,6 @@ import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import fs from 'fs'
 import { loadPlanFixture } from './support/loadPlan'
-import { nextFrames } from './support/frames'
 import { detail, pane, selectSlot, slot } from './support/summary'
 import { exportPlan } from './support/appMenu'
 import { inputLines, openSources, comesFromPopover, selectRow, sidePanel } from './support/sidePanel'
@@ -190,7 +189,8 @@ test.describe('item sourcing', () => {
       // Focus is on the strip's Sources…, and stays there: a drawer closes instead of taking it back.
       await expect(comesFrom(page).getByTestId('sources-button')).toBeFocused()
       await expect(sidePanel(page)).toHaveCount(layout === 'drawer' ? 0 : 1)
-      await nextFrames(page)
+      // A delayed focus return (transition end, a timeout) would land within this; nothing observable to wait on.
+      await page.waitForTimeout(300)
       await expect(comesFrom(page).getByTestId('sources-button')).toBeFocused()
 
       // The keyboard goes on from there: Enter opens the popover with the rule's list.
