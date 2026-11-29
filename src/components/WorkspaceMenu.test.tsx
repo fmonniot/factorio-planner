@@ -33,7 +33,7 @@ afterEach(() => {
   usePlansStore.setState({ sourceId: null, plans: [], activePlanId: null, opening: null })
 })
 
-const trigger = () => screen.getByRole('button', { name: /^(Plan: |Choose game data)/ })
+const trigger = () => screen.getByRole('button', { name: /^(Plan: |All plans)/ })
 const openMenu = () => userEvent.click(trigger())
 /** Keyboard open: focus moves into the panel (a mouse open leaves it on the trigger). */
 const openMenuWithKeyboard = async (key = '{Enter}') => {
@@ -54,10 +54,12 @@ const itemNames = () =>
     .map(el => el.getAttribute('aria-label') ?? el.textContent?.replace('✓', '').trim())
 
 describe('WorkspaceMenu import plan item', () => {
-  it('is disabled until a plan is open with its game data loaded', async () => {
+  it('is enabled in the library, where Export plan and Default machines are not offered', async () => {
     render(<WorkspaceMenu />)
     await openMenu()
-    expect(screen.getByRole('menuitem', { name: 'Import plan…' })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Import plan…' })).toBeEnabled()
+    expect(screen.getByRole('menuitem', { name: 'Export plan' })).toBeDisabled()
+    expect(screen.queryByRole('menuitem', { name: 'Default machines' })).not.toBeInTheDocument()
   })
 
   it('is enabled once a plan is open', async () => {
@@ -99,7 +101,7 @@ describe('WorkspaceMenu', () => {
     openPlanOf()
     render(<WorkspaceMenu />)
     await openMenu()
-    expect(itemNames()).toEqual(['Plan 1', 'New plan', 'Rename plan', 'Duplicate plan', 'Delete plan', 'In-game viewerOff', 'Default machines', 'Export plan', 'Import plan…'])
+    expect(itemNames()).toEqual(['Plan 1', 'All plans', 'New plan', 'Rename plan', 'Duplicate plan', 'Delete plan', 'In-game viewerOff', 'Default machines', 'Export plan', 'Import plan…'])
   })
 
   it('focuses the last enabled item when opened with ArrowUp', async () => {
@@ -133,7 +135,7 @@ describe('WorkspaceMenu', () => {
     const outside = document.body.appendChild(document.createElement('button'))
     outside.focus()
     outside.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-    expect(await screen.findByRole('button', { name: /^(Plan: |Choose game data)/ })).toHaveFocus()
+    expect(await screen.findByRole('button', { name: /^(Plan: |All plans)/ })).toHaveFocus()
     expect(screen.queryByRole('menu')).toBeNull()
     outside.remove()
   })
@@ -144,7 +146,7 @@ describe('WorkspaceMenu', () => {
     const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
     document.activeElement!.dispatchEvent(event)
     expect(event.defaultPrevented, 'Escape must not reach the panes').toBe(true)
-    expect(await screen.findByRole('button', { name: /^(Plan: |Choose game data)/ })).toHaveFocus()
+    expect(await screen.findByRole('button', { name: /^(Plan: |All plans)/ })).toHaveFocus()
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
@@ -155,10 +157,12 @@ describe('WorkspaceMenu', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('wraps ArrowDown past the disabled Import plan… item', async () => {
+  it('skips the disabled Export plan item and wraps ArrowDown past Import plan…', async () => {
     render(<WorkspaceMenu />)
     await openMenuWithKeyboard()
-    screen.getByRole('menuitem', { name: 'Export plan' }).focus()
+    screen.getByRole('menuitem', { name: /^In-game viewer/ }).focus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Import plan…' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: /^In-game viewer/ })).toHaveFocus()
   })
@@ -168,10 +172,10 @@ describe('WorkspaceMenu', () => {
     expect(document.querySelector('input[type="file"]')).not.toBeInTheDocument()
   })
 
-  it('is enabled before any plan exists and invites a pick', () => {
+  it('reads All plans in the library', () => {
     render(<WorkspaceMenu />)
     expect(trigger()).toBeEnabled()
-    expect(trigger()).toHaveAccessibleName('Choose game data')
+    expect(trigger()).toHaveAccessibleName('All plans')
   })
 
   describe('trigger', () => {
@@ -215,18 +219,14 @@ describe('WorkspaceMenu', () => {
       expect(trigger()).toHaveAccessibleName('Plan: Plan 1')
       expect(trigger()).toHaveTextContent('Seablock')
     })
-
-    it('keeps the status words for a plain loading or error with no plan', () => {
-      useGameDataStore.setState({ status: { type: 'loading' } })
-      render(<WorkspaceMenu />)
-      expect(trigger()).toHaveAccessibleName('Choose game data, loading')
-    })
   })
 })
 
 describe('WorkspaceMenu default machines', () => {
-  const openFlyout = async () => {
-    loaded()
+  /** Opens a plan (which replaces the block store with its content), then `setup`, then the flyout. */
+  const openFlyout = async (setup?: () => void) => {
+    openPlanOf()
+    setup?.()
     render(<WorkspaceMenu />)
     await openMenu()
     await userEvent.click(screen.getByRole('menuitem', { name: 'Default machines' }))
@@ -264,8 +264,7 @@ describe('WorkspaceMenu default machines', () => {
   })
 
   it('lists an override for an unlisted category and clears it singly', async () => {
-    useBlockStore.setState({ defaultMachineOverrides: { crafting: 'asm2', electronics: 'asm2' } })
-    const flyout = await openFlyout()
+    const flyout = await openFlyout(() => useBlockStore.setState({ defaultMachineOverrides: { crafting: 'asm2', electronics: 'asm2' } }))
     expect(flyout).toHaveTextContent('Not listed above')
     await userEvent.click(within(flyout).getByRole('menuitem', { name: 'Clear default for Electronics' }))
     expect(useBlockStore.getState().defaultMachineOverrides).toEqual({ crafting: 'asm2' })
@@ -273,8 +272,7 @@ describe('WorkspaceMenu default machines', () => {
   })
 
   it('keeps the focus in the flyout after Clear removes the focused button', async () => {
-    useBlockStore.setState({ defaultMachineOverrides: { electronics: 'asm2' } })
-    const flyout = await openFlyout()
+    const flyout = await openFlyout(() => useBlockStore.setState({ defaultMachineOverrides: { electronics: 'asm2' } }))
     const clear = within(flyout).getByRole('menuitem', { name: 'Clear default for Electronics' })
     clear.focus()
     await userEvent.keyboard('{Enter}')
@@ -283,15 +281,14 @@ describe('WorkspaceMenu default machines', () => {
   })
 
   it('puts a category used by a default row under "Used in this plan"', async () => {
-    defaultRowBlock()
-    const flyout = await openFlyout()
+    const flyout = await openFlyout(defaultRowBlock)
     expect(within(flyout).getByRole('group', { name: 'Crafting' })).toHaveTextContent('1 row')
     expect(flyout).toHaveTextContent('Used in this plan')
     expect(flyout).not.toHaveTextContent('Other categories')
   })
 
   it('opens the menu and the flyout, focused on the requested category, on a request', async () => {
-    loaded()
+    openPlanOf()
     render(<WorkspaceMenu />)
     act(() => useUiStore.getState().requestDefaultMachines('crafting'))
     const flyout = await screen.findByRole('menu', { name: 'Default machines' })
@@ -425,4 +422,50 @@ describe('WorkspaceMenu plan export', () => {
   })
 })
 
+describe('WorkspaceMenu plan import from the library', () => {
+  const planFile = (name: string, dataSet?: unknown) => {
+    const block = makeEmptyBlock('Imported')
+    const state = { blocks: [block], activeBlockId: block.id, ...(dataSet === undefined ? {} : { dataSet }) }
+    return new File([JSON.stringify(state)], name, { type: 'application/json' })
+  }
+  async function pick(file: File) {
+    await openMenu()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Import plan…' }))
+    const input = document.querySelector<HTMLInputElement>('[data-plan-import-input]')!
+    Object.defineProperty(input, 'files', { value: [file] })
+    fireEvent.change(input)
+  }
+
+  it('asks which game the plan is for, loads it, then imports and opens the plan', async () => {
+    loaded()
+    render(<WorkspaceMenu />)
+    await pick(planFile('from-library.json'))
+    expect(await screen.findByRole('heading', { name: 'Which game is the plan for?' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Nullius' }))
+    await waitFor(() => expect(usePlansStore.getState().activePlanId).not.toBeNull())
+    const [entry] = usePlansStore.getState().plans
+    expect(entry.name).toBe('from-library')
+    expect(entry.dataSet).toBe('nullius')
+    expect(screen.queryByRole('heading', { name: 'Which game is the plan for?' })).not.toBeInTheDocument()
+  })
+
+  it('imports nothing on Cancel', async () => {
+    loaded()
+    render(<WorkspaceMenu />)
+    await pick(planFile('from-library.json'))
+    await screen.findByRole('heading', { name: 'Which game is the plan for?' })
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('heading', { name: 'Which game is the plan for?' })).not.toBeInTheDocument()
+    expect(usePlansStore.getState().plans).toEqual([])
+  })
+
+  it('warns when the picked game is not the one the file was exported for', async () => {
+    loaded()
+    render(<WorkspaceMenu />)
+    await pick(planFile('seablock-plan.json', { id: 'kompetenz-seablock', name: 'Seablock', factorioVersion: '2.0.9' }))
+    await screen.findByRole('heading', { name: 'Which game is the plan for?' })
+    await userEvent.click(screen.getByRole('button', { name: 'Nullius' }))
+    expect(await screen.findByTestId('import-data-set-mismatch')).toBeInTheDocument()
+  })
+})
 

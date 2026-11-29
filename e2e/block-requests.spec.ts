@@ -28,7 +28,6 @@ const confirm = (page: Page, name: string) => page.getByTestId('product-change-c
 
 async function setup(page: Page, fixture = FIXTURE) {
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(plateSlot(page)).toBeVisible({ timeout: 10000 })
 }
 

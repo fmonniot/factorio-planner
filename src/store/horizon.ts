@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { applyDefaultMachineOverrides, computeHorizon, type Horizon } from '../data/horizon'
 import type { GameData } from '../data/types'
 import { useBlockStore } from './blockStore'
-import { useGameDataStore, selectGameData } from './gameDataStore'
+import { useGameData } from './gameDataStore'
 
 interface CacheEntry {
   targets: readonly string[]
@@ -44,11 +44,11 @@ export function useHorizon(gameData: GameData): Horizon {
 
 /** Recipe ids offered under the plan's research horizon; null = no limit. */
 export function useAvailableRecipeIds(): Set<string> | null {
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const targets = useBlockStore(s => s.horizonTechnologyIds)
   const overrides = useBlockStore(s => s.defaultMachineOverrides)
   return useMemo(
-    () => (gameData ? horizonFor(gameData, targets, overrides).recipeIds : null),
+    () => horizonFor(gameData, targets, overrides).recipeIds,
     [gameData, targets, overrides],
   )
 }

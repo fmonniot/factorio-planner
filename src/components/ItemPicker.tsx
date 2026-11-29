@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
-import { useGameDataStore, selectGameData } from '../store/gameDataStore'
+import { useGameData } from '../store/gameDataStore'
 import { useHorizon } from '../store/horizon'
 import { Icon } from './Icon'
 import { TechCost } from './TechCost'
@@ -913,17 +913,7 @@ interface ItemModeProps extends BasePickerProps {
 export type ItemPickerProps = RecipeModeProps | ItemModeProps
 
 export function ItemPicker(props: ItemPickerProps) {
-  const gameData = useGameDataStore(selectGameData)
-
-  if (!gameData) {
-    return (
-      <PickerFrame onClose={props.onClose}>
-        <div className="p-4 text-gray-400 text-sm">
-          Load game data first (header → Load game data)
-        </div>
-      </PickerFrame>
-    )
-  }
+  const gameData = useGameData()
 
   if (props.source === 'recipes') {
     return (

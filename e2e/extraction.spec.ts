@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 import { openHorizonTree, closeHorizonTree } from './support/horizon'
+import { uploadGameData } from './support/uploads'
 
 const FIXTURE_PATH = path.resolve('e2e/fixtures/game-data-horizon.json')
 
@@ -39,12 +40,11 @@ function extractionFixture() {
 }
 
 async function upload(page: Page, data: unknown) {
-  await page.locator('input[type="file"]').setInputFiles({
+  await uploadGameData(page, {
     name: 'game-data-extraction.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(data)),
   })
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 }
 
 async function addGoal(page: Page, itemId: string, amount: string) {

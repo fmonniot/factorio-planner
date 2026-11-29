@@ -6,7 +6,6 @@ const FIXTURE = path.resolve('e2e/fixtures/block-tabs-seablock.json')
 
 test('icon <source> takes no layout space, so no phantom gap precedes the image', async ({ page }) => {
   await loadPlanFixture(page, FIXTURE, 'kompetenz-seablock')
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
   const tab = page.locator('[data-testid="block-tab"] button[aria-label="Processing units"]')
   await expect(tab.locator('img')).toBeVisible()

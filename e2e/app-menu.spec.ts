@@ -1,14 +1,13 @@
 import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import { loadPlanFixture } from './support/loadPlan'
-import { appMenu, expectDataset, menuTrigger, openAppMenu } from './support/appMenu'
+import { appMenu, expectDataset, libraryView, menuTrigger, openAppMenu } from './support/appMenu'
 import { detail, selectSlot } from './support/summary'
 
 const FIXTURE = path.resolve('e2e/fixtures/block-connection.json')
 
 async function setup(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('[data-testid="block-tab"] button[aria-label="Gears"]')).toBeVisible()
 }
 
@@ -34,7 +33,7 @@ test.describe('workspace menu', () => {
     const menu = await openAppMenu(page)
     const items = menu.locator('[role^="menuitem"]')
     await expect(items).toHaveText([
-      /^✓?Plan 1Nullius$/, 'New', 'Rename', 'Duplicate', 'Delete', /In-game viewer/, /Default machines/, 'Export plan', 'Import plan…',
+      /^✓?Plan 1Nullius$/, /^All plans$/, 'New', 'Rename', 'Duplicate', 'Delete', /In-game viewer/, /Default machines/, 'Export plan', 'Import plan…',
     ])
     const plan = menu.getByRole('menuitemradio', { name: 'Plan 1' })
     await expect(plan).toHaveAttribute('aria-checked', 'true')
@@ -50,6 +49,8 @@ test.describe('workspace menu', () => {
     // Focus lands on the checked radio, the active plan.
     const plan = menu.getByRole('group', { name: 'Plans' }).getByRole('menuitemradio', { checked: true })
     await expect(plan).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(menu.getByRole('menuitem', { name: 'All plans' })).toBeFocused()
     await page.keyboard.press('ArrowDown')
     await expect(menu.getByRole('menuitem', { name: 'New plan' })).toBeFocused()
     await page.keyboard.press('Escape')
@@ -121,27 +122,29 @@ test.describe('workspace menu', () => {
     await expect(detail(page, 'Products')).toHaveAttribute('data-state', 'selected')
   })
 
-  test('first visit: the table offers the data sets, nothing checked, Import plan disabled', async ({ page }) => {
+  test('first visit: New plan offers the data sets, nothing is checked, Import plan is enabled', async ({ page }) => {
     await page.goto('./')
     await page.evaluate(() => localStorage.clear())
     await page.reload()
+    await libraryView(page).getByRole('button', { name: 'New plan', exact: true }).click()
     const picker = page.getByRole('group', { name: 'Game data sets' })
     await expect(picker.getByRole('button', { name: 'Nullius' })).toBeVisible()
     await expect(picker.getByRole('button', { name: 'Seablock' })).toBeVisible()
     // The versions show before anything is loaded.
     await expect(picker.getByRole('button', { name: 'Nullius' })).toContainText(/Factorio \d+\.\d+\.\d+ · \d+ mods · \d+ recipes/)
-    await expect(menuTrigger(page)).toHaveAccessibleName('Choose game data')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(menuTrigger(page)).toHaveAccessibleName('All plans')
     const menu = await openAppMenu(page)
     await expect(menu.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveCount(0)
-    await expect(menu.getByRole('menuitem', { name: 'Import plan' })).toBeDisabled()
+    await expect(menu.getByRole('menuitem', { name: 'Import plan' })).toBeEnabled()
   })
 
-  test('first visit: picking a data set in the table loads it and checks it in the menu', async ({ page }) => {
+  test('New plan on Seablock from the library loads it and checks it in the menu', async ({ page }) => {
     await page.goto('./')
     await page.evaluate(() => localStorage.clear())
     await page.reload()
+    await libraryView(page).getByRole('button', { name: 'New plan', exact: true }).click()
     await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Seablock' }).click()
-    await expect(page.getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     await expectDataset(page, 'Seablock')
     await page.reload()
     await expect(menuTrigger(page)).toHaveAccessibleName(/^Plan: /)

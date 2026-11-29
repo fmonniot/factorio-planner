@@ -28,7 +28,6 @@ const kindSegments = (page: Page, kind: string) => detail(page, 'Ingredients').l
 
 async function setup(page: Page, fixture: string, firstSlot: string) {
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(slot(page, 'Ingredients', firstSlot)).toBeVisible({ timeout: 10000 })
 }
 

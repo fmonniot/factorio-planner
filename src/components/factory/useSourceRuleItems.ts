@@ -12,13 +12,13 @@ const NO_AREAS: ReadonlyMap<string, ReadonlySet<string>> = new Map()
  * a block or game data. For the rows of an area (`areaId`) it is the items whose rule shows on them: the area's own rule
  * replaces the block's for an item (`rowRuleItems`).
  */
-export function useSourceRuleItems(block: Block | undefined, gameData: GameData | undefined, areaId?: string): ReadonlySet<string> {
+export function useSourceRuleItems(block: Block | undefined, gameData: GameData, areaId?: string): ReadonlySet<string> {
   const blocks = useBlockStore(s => s.blocks)
-  return block && gameData ? rowRuleItems(block, gameData, blocks, areaId) : NO_ITEMS
+  return block ? rowRuleItems(block, gameData, blocks, areaId) : NO_ITEMS
 }
 
 /** Per area of `block`, the items its own rules change (`areaRuleItems`): the areas matrix marks the columns that have some. */
-export function useAreaRuleItems(block: Block | undefined, gameData: GameData | undefined): ReadonlyMap<string, ReadonlySet<string>> {
+export function useAreaRuleItems(block: Block | undefined, gameData: GameData): ReadonlyMap<string, ReadonlySet<string>> {
   const blocks = useBlockStore(s => s.blocks)
-  return block && gameData ? areaRuleItems(block, gameData, blocks) : NO_AREAS
+  return block ? areaRuleItems(block, gameData, blocks) : NO_AREAS
 }

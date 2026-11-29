@@ -17,7 +17,6 @@ async function exportColors(page: Page): Promise<Record<string, string>> {
 }
 
 async function ready(page: Page) {
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('[data-testid="block-tab"] button[aria-label="Gears"]')).toBeVisible({ timeout: 10000 })
 }
 
@@ -69,7 +68,6 @@ test.describe('block colours', () => {
 
   test('the overview swatch of a consumer uses its block colour', async ({ page }) => {
     await loadPlanFixture(page, MANY)
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     const row = detail(page, 'Products').locator(`[data-testid="summary-overview-segment"][data-key="to:${SCIENCES_ID}"]`)
     await expect(row).toBeVisible({ timeout: 20000 })
     // Sciences is the second block: #7dd3fc, as a translucent fill with a stronger border.
@@ -84,7 +82,6 @@ test.describe('block colours', () => {
     expect(iconColor).toMatch(/^#[0-9a-f]{6}$/)
 
     await loadPlanFixture(page, SOURCING)
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     await expect(slot(page, 'Ingredients', 'Compressed oxygen')).toBeVisible({ timeout: 10000 })
 
     await slot(page, 'Ingredients', 'Compressed oxygen').click({ button: 'right' })

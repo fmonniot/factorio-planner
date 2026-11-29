@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
-import { selectDataset, exportPlan, pickPlanFile } from './support/appMenu'
+import { selectDataset, exportPlan, pickPlanFile, libraryView, expectPlanOpen } from './support/appMenu'
 import { planTrigger, planNames, switchToPlan } from './support/planMenu'
 
 const FIXTURE = path.resolve('e2e/fixtures/block-connection.json')
@@ -63,7 +63,6 @@ test.describe('Plan import', () => {
     await expectPlan(page, 'block-connection')
 
     await page.reload()
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     await expectPlan(page, 'block-connection')
     await expectFixtureTabs(page)
     expect(await planNames(page)).toEqual(['Plan 1', 'block-connection'])
@@ -167,3 +166,55 @@ test.describe('Plan import', () => {
     await expect.poll(() => planNames(page)).toEqual(['Plan 1', 'block-connection', 'block-connection'])
   })
 })
+
+test.describe('Plan import from the library', () => {
+  const stamped = (id: string, name: string) => {
+    const plan = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'))
+    return { name: 'library-plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...plan, dataSet: { id, name, factorioVersion: '2.0.0' } })) }
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto('./')
+    await page.evaluate(() => localStorage.clear())
+    await page.reload()
+    await expect(libraryView(page)).toBeVisible()
+  })
+
+  /** Click the library's Import plan… and hand the chooser `file`. */
+  async function importFromLibrary(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      libraryView(page).getByRole('button', { name: 'Import plan…', exact: true }).click(),
+    ])
+    await chooser.setFiles(file)
+    await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeVisible()
+  }
+
+  test('asks which game the plan is for, loads it, and opens the plan named after the file', async ({ page }) => {
+    await importFromLibrary(page, stamped('nullius', 'Nullius'))
+    await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Nullius', exact: true }).click()
+    await expectPlanOpen(page)
+    await expectPlan(page, 'library-plan')
+    await expectFixtureTabs(page)
+    await expect(page.getByTestId('import-data-set-mismatch')).toHaveCount(0)
+  })
+
+  test('warns when the game picked is not the one the file was exported for', async ({ page }) => {
+    await importFromLibrary(page, stamped('nullius', 'Nullius'))
+    await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Seablock', exact: true }).click()
+    const warning = page.getByTestId('import-data-set-mismatch')
+    await expect(warning).toContainText('Nullius')
+    await expect(warning).toContainText('Seablock')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(libraryView(page)).toBeVisible()
+    await expect(page.getByTestId('plan-row')).toHaveCount(0)
+  })
+
+  test('Cancel on the game question imports nothing', async ({ page }) => {
+    await importFromLibrary(page, stamped('nullius', 'Nullius'))
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeHidden()
+    await expect(page.getByTestId('plan-library-empty')).toBeVisible()
+  })
+})
+

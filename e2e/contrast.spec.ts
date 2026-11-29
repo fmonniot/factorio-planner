@@ -54,7 +54,6 @@ async function expectRatio(target: Locator, min: number, what: string, pseudo?: 
 test.describe('table, overview and side panel (Nullius plan)', () => {
 test.beforeEach(async ({ page }) => {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(row(page, ROOT_ELEC)).toBeVisible({ timeout: 10000 })
 })
 
@@ -119,7 +118,6 @@ test('the toolbar filter and the item-picker search placeholders read at 4.5:1',
 // Horizon and Tech tree need a data set with technologies, which Nullius does not have.
 test('the Horizon, Graph and Tech tree tools are gray-300 and read at 3:1', async ({ page }) => {
   await loadPlanFixture(page, SEABLOCK_FIXTURE, 'kompetenz-seablock')
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   for (const name of [/^Horizon/, 'Factory overview', 'Tech tree']) {
     const tool = page.getByTestId('top-bar').getByRole('button', { name })
     const m = await expectRatio(tool, 3, `tool ${name}`)

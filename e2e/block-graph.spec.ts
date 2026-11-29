@@ -18,7 +18,6 @@ const node = (page: Page, name: string) => page.getByTestId('graph-node').filter
 
 async function setup(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(plateSlot(page)).toBeVisible({ timeout: 10000 })
 }
 

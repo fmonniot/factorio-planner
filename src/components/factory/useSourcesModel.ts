@@ -3,7 +3,7 @@ import type { Block } from '../../data/types'
 import { areaIdsOf, effectiveAreaRule, storedAreaRule } from '../../data/subPlanTree'
 import { blockAreas } from '../../solver/areas'
 import { useBlockStore, selectActiveBlock } from '../../store/blockStore'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
+import { useGameData } from '../../store/gameDataStore'
 import { useSolverStore, selectBlockResult, selectFlows } from '../../store/solverStore'
 import { useUiStore } from '../../store/uiStore'
 import { areaLPItemsOf, areaSupply, supplierLines } from './areaSources'
@@ -22,12 +22,12 @@ export interface SourcesModelOptions {
 
 /**
  * Everything the Sources list and the header's bar read for one item of any block: the store reads, the rule of the scope, the lines' model.
- * Undefined without a block or game data.
+ * Undefined without a block.
  */
 export function useBlockSourcesModel(block: Block | undefined, itemId: string, areaId: string | undefined, options: SourcesModelOptions = {}) {
   const { rememberSide = false } = options
   const blocks = useBlockStore(s => s.blocks)
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const result = useSolverStore(selectBlockResult(block?.id))
   const flows = useSolverStore(selectFlows)
   const unit = useUiStore(s => s.rateUnit)
@@ -54,23 +54,23 @@ export function useBlockSourcesModel(block: Block | undefined, itemId: string, a
 
   const hasAreas = useMemo(() => rootPlan !== undefined && blockAreas(rootPlan) !== undefined, [rootPlan])
   const makers = useMemo(
-    () => (block && gameData ? itemMakers(block, gameData, result, itemId, area) : []),
+    () => (block ? itemMakers(block, gameData, result, itemId, area) : []),
     [block, gameData, result, itemId, area],
   )
   // The other areas that supply this one (area scope only): walks the plan once per other area, so kept until the plan, the solve or the switches change.
   // (The switches are keyed by their ids: an area with no rule of its own gets a fresh empty rule on every render.)
   const offKey = (block && rootPlan && area !== undefined ? effectiveAreaRule(rootPlan, block.sourceRules, area, itemId).areasOff : undefined)?.join('\n') ?? ''
   const suppliers = useMemo(
-    () => (block && gameData && area !== undefined ? supplierLines(block, gameData, result, itemId, area, { areasOff: offKey === '' ? undefined : offKey.split('\n') }) : []),
+    () => (block && area !== undefined ? supplierLines(block, gameData, result, itemId, area, { areasOff: offKey === '' ? undefined : offKey.split('\n') }) : []),
     [block, gameData, result, itemId, area, offKey],
   )
   // Whether the area LP splits the item's outside legs between the areas (two areas or more touch it); not told by the routes, which omit a part at zero.
   const split = useMemo(
-    () => (block && gameData && area !== undefined ? areaLPItemsOf(block, gameData).has(itemId) : false),
+    () => (block && area !== undefined ? areaLPItemsOf(block, gameData).has(itemId) : false),
     [block, gameData, itemId, area],
   )
 
-  const name = gameData?.items[itemId]?.name ?? itemId
+  const name = gameData.items[itemId]?.name ?? itemId
   const rate = (perMin: number) => fmtItemRateText(itemId, perMin / 60, unit)
   const rows = useMemo(
     () => (block ? buildBlockRows({ block, blocks, flows, itemId, itemName: name, rate: perMin => fmtItemRateText(itemId, perMin / 60, unit) }) : []),
@@ -96,7 +96,7 @@ export function useBlockSourcesModel(block: Block | undefined, itemId: string, a
     () => sourcesLineOrder(makeHere, hasAreas, lastSide, suppliers.map(l => l.areaId)),
     [makeHere, hasAreas, lastSide, suppliers],
   )
-  if (!block || !gameData) return undefined
+  if (!block) return undefined
   const model = buildSourcesModel({ block, result, itemId, area, rule, makers, suppliers, supply, unsatisfied, areaMissing, rows, order })
   return {
     block, blocks, flows, gameData, itemId, name, unit, rate, solved: result !== undefined, area, rule, stored, makeHere, drawnSide, lastSide,

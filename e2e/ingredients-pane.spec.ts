@@ -28,7 +28,6 @@ async function openRules(page: Page): Promise<Locator> {
 test.describe('Ingredients pane', () => {
   test.beforeEach(async ({ page }) => {
     await loadPlanFixture(page, FIXTURE)
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     await expect(plateSlot(page)).toBeVisible({ timeout: 10000 })
   })
 

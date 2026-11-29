@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useGameDataStore, selectGameData } from '../store/gameDataStore'
+import { useGameData } from '../store/gameDataStore'
 import { hasTechnologies } from '../data/horizon'
 import { IconButton } from './IconButton'
 import { FlaskIcon } from './icons'
@@ -10,10 +10,10 @@ import { TechTreeModal } from './lazyModals'
 // ---------------------------------------------------------------------------
 
 export function TechTreeButton() {
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const [open, setOpen] = useState(false)
 
-  if (!gameData || !hasTechnologies(gameData)) return null
+  if (!hasTechnologies(gameData)) return null
 
   return (
     <>

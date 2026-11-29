@@ -41,9 +41,17 @@ describe('undoShortcutOf', () => {
 
 describe('useUndoShortcuts', () => {
   beforeEach(() => {
+    usePlansStore.setState({ activePlanId: 'p', sourceId: 'nullius', opening: null })
     useBlockStore.setState({ blocks: [makeEmptyBlock('A')], history: {} })
     useBlockStore.setState(s => ({ activeBlockId: s.blocks[0].id }))
     store().addProduct({ id: 'p1', itemId: 'plate', extraRate: 60 })
+  })
+
+  it('leaves the history alone in the library, where no plan is open', () => {
+    usePlansStore.setState({ activePlanId: null, sourceId: null })
+    renderHook(() => useUndoShortcuts())
+    expect(press({ key: 'z', ctrlKey: true })).toBe(false)
+    expect(products()).toHaveLength(1)
   })
 
   it('leaves the history alone while a plan is opening', () => {

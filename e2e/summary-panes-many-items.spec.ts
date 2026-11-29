@@ -20,7 +20,6 @@ const overviewRow = (page: Page, label: string, key: string) =>
 
 async function setup(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   // The exports appear once every block has been solved.
   await expect(overviewRow(page, 'Products', `to:${SCIENCES_ID}`)).toBeVisible({ timeout: 20000 })
 }

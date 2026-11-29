@@ -1,16 +1,16 @@
 import { test, expect, type Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { uploadGameData } from './support/uploads'
 
 const FIXTURE_PATH = path.resolve('e2e/fixtures/game-data-horizon.json')
 
 async function upload(page: Page, buffer: Buffer = fs.readFileSync(FIXTURE_PATH)) {
-  await page.locator('input[type="file"]').setInputFiles({
+  await uploadGameData(page, {
     name: 'game-data-horizon.json',
     mimeType: 'application/json',
     buffer,
   })
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 }
 
 const treeButton = (page: Page) => page.getByRole('button', { name: 'Tech tree' })

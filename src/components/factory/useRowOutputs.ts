@@ -24,14 +24,14 @@ export interface RowOutput {
  * The outputs of a row of the active block, the item the row is built for first, with where each goes, from the last solve.
  * Empty without a block or game data. Like the inputs section, it reads the active block.
  */
-export function useRowOutputs(node: GameRecipeNode, solved: SolvedNode | undefined, gameData: GameData | undefined): RowOutput[] {
+export function useRowOutputs(node: GameRecipeNode, solved: SolvedNode | undefined, gameData: GameData): RowOutput[] {
   const block = useBlockStore(selectActiveBlock)
   const blocks = useBlockStore(s => s.blocks)
   const result = useSolverStore(selectBlockResult(block?.id))
   const flows = useSolverStore(selectFlows)
 
   return useMemo(() => {
-    if (!block || !gameData) return []
+    if (!block) return []
     const recipe = gameData.recipes[node.recipeId]
     const primary = recipe ? dedicatedProduct(node, recipe) : undefined
     const recipeItems = [...new Set(recipe?.products.map(p => p.itemId) ?? [])]

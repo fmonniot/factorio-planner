@@ -26,7 +26,6 @@ const BOX = 'nullius-box-stone'
 
 async function load(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
   for (const name of ['Line L', 'Line M1', 'Line M2']) {
     await page.getByRole('button', { name: new RegExp(`^(Expand|Collapse) ${name}$`) }).click()
@@ -214,7 +213,6 @@ const GRAVEL = 'nullius-gravel'
 
 test('case 21 C, rows c and d: the area that takes nothing from T leaves the side Gravel to the other consumer', async ({ page }) => {
   await loadPlanFixture(page, BYPRODUCT)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
   for (const name of ['Line T', 'Line C1', 'Line C2']) {
     await page.getByRole('button', { name: new RegExp(`^(Expand|Collapse) ${name}$`) }).click()

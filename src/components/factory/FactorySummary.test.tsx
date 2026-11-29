@@ -111,19 +111,6 @@ describe('FactorySummary — panes', () => {
   })
 })
 
-describe('FactorySummary — without loaded game data', () => {
-  it.each([
-    ['empty', { type: 'empty' as const }],
-    ['loading', { type: 'loading' as const }],
-    ['error', { type: 'error' as const, message: 'boom' }],
-  ])('renders nothing editable while %s', (_name, status) => {
-    useGameDataStore.setState({ status })
-    render(<FactorySummary />)
-    expect(screen.queryByText('Products'), 'summary must be hidden').not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Add product' })).not.toBeInTheDocument()
-  })
-})
-
 describe('FactorySummary — header row', () => {
   it('has no header row: no rate toggle, no rename button and no warnings button', () => {
     render(<FactorySummary />)
@@ -3238,13 +3225,6 @@ describe('FactorySummary — a split fluid per temperature and range', () => {
       expect(screen.getByRole('heading', { name: 'Add product' })).toBeInTheDocument()
       press()
       expect(screen.getAllByRole('heading', { name: 'Add product' })).toHaveLength(1)
-    })
-
-    it('does nothing before the game data has loaded', () => {
-      useGameDataStore.setState({ status: { type: 'idle' } } as never)
-      render(<FactorySummary />)
-      press()
-      expect(screen.queryByRole('heading', { name: 'Add product' })).not.toBeInTheDocument()
     })
 
     it('announces the shortcut on the button', () => {

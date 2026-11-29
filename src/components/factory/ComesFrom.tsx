@@ -8,7 +8,7 @@ import { useSolverStore, selectFlows } from '../../store/solverStore'
 import { productChangeEffects, receivedFromSources } from '../../store/connections'
 import { MISSING_BLOCK_COLOR } from '../../data/blockColors'
 import { useUiStore } from '../../store/uiStore'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
+import { useGameData } from '../../store/gameDataStore'
 import { COMES_FROM_LABEL, LEFTOVER_BLOCK_BUTTON, LEFTOVER_BLOCK_NOTE, LEFTOVER_ROW, LEFTOVER_SWITCH, LIST_ORDER_LABEL, presetTip, ruleChipOf, ruleLabel, SOURCES_BUTTON_LABEL } from './itemSourcing'
 import { noEffectLabel, ruleId, scopeAreasOf, sourceRules } from './sourceRules'
 import type { SourceRulePart } from './sourceRules'
@@ -78,7 +78,7 @@ export function ComesFrom({ itemId, areaId, listInPopover = false, actions = [],
   const flows = useSolverStore(selectFlows)
   // Make it a product, asked first when other blocks' connections change meaning (as the Ingredients slot's action does).
   const [pendingProduct, setPendingProduct] = useState<{ product: Product; effects: ProductChangeEffect[]; received: string[] } | null>(null)
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const removeRule = useRemoveSourceRule()
   const openConnectionMenu = useUiStore(s => s.openConnectionMenu)
   const areaIds = useMemo(() => (block ? areaIdsOf(block.rootPlan) : new Set<string>()), [block])
@@ -113,12 +113,12 @@ export function ComesFrom({ itemId, areaId, listInPopover = false, actions = [],
   const view = useSourcesModel(itemId, area)
 
   const unavailable = useMemo(() => {
-    if (!block || !gameData) return []
+    if (!block) return []
     const blockIds = new Set(blocks.map(b => b.id))
     return sourceRules(block, gameData, blockIds).filter(r => r.itemId === itemId && r.noEffect !== undefined && (r.areaId === area || r.kind === 'leftover-off'))
   }, [block, blocks, gameData, itemId, area])
 
-  if (!block || !gameData) return null
+  if (!block) return null
 
   const name = gameData.items[itemId]?.name ?? itemId
   const stored = area !== undefined ? storedAreaRule(block.rootPlan, area, itemId) : undefined

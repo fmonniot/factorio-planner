@@ -12,11 +12,11 @@ export type Opening =
   | { type: 'unknown-data-set'; planId: string }
 
 export interface PlansState {
-  /** Normalised id of the loaded data set of the open plan; null until a plan has been opened. */
+  /** Normalised id of the loaded data set of the open plan; null while no plan is open (the library). */
   sourceId: string | null
   /** Every plan of every data set, in library order, kept in step with the stored list. */
   plans: PlanEntry[]
-  /** This tab's open plan; null until one has been opened. */
+  /** This tab's open plan; null while no plan is open (the library). */
   activePlanId: string | null
   /** The plan being opened (or that failed to open); `sourceId` and `activePlanId` keep describing the open one until the swap. */
   opening: Opening | null

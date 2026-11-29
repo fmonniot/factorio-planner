@@ -21,7 +21,6 @@ const tableTop = async (page: Page) => (await page.locator('main table').first()
 
 async function setup(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 20000 })
 }
 

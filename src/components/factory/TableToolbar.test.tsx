@@ -2,8 +2,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { TableToolbar } from './TableToolbar'
 import { useUiStore } from '../../store/uiStore'
+import { useGameDataStore } from '../../store/gameDataStore'
 import { makeEmptySubPlan, makeRecipeNode } from '../../store/blockStore'
-import type { SolvedNode, SubPlan } from '../../data/types'
+import type { GameData, SolvedNode, SubPlan } from '../../data/types'
 
 function solved(id: string, machines: number, powerKw: number): SolvedNode {
   return {
@@ -29,6 +30,7 @@ function filterProps(over: Partial<{ query: string; onQueryChange: (q: string) =
 
 describe('TableToolbar', () => {
   beforeEach(() => {
+    useGameDataStore.setState({ status: { type: 'loaded', gameData: { items: {} } as unknown as GameData, sourceId: 'test' } })
     useUiStore.setState({ rateUnit: 'min' })
   })
 

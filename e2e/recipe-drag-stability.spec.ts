@@ -28,7 +28,6 @@ async function recipeOrder(page: Page): Promise<string[]> {
 test.describe('Recipe row drag stability', () => {
   test.beforeEach(async ({ page }) => {
     await loadPlanFixture(page, FIXTURE)
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
   })
 

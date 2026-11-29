@@ -26,7 +26,6 @@ async function selectProduct(page: Page, itemId: string) {
 
 async function setup(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   // The exports appear once every block has been solved.
   await expect(overviewSegments(page, 'Products').filter({ hasText: 'Sciences' })).toBeVisible({ timeout: 20000 })
 }

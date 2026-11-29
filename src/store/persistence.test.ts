@@ -21,6 +21,11 @@ import {
   exportPlanJson,
   makeDataSetStamp,
   dataSetMismatchMessage,
+  openLibrary,
+  readStoredPlan,
+  storedBlockCount,
+  exportStoredPlan,
+  loadDataSetForImport,
 } from './persistence'
 import { useBlockStore, makeEmptyBlock, makeEmptySubPlan, selectAppState } from './blockStore'
 import { parseAppState } from '../data/loader'
@@ -579,15 +584,16 @@ describe('releaseUnusedUpload', () => {
     await expect(releaseUnusedUpload(ID)).resolves.toBe(false)
   })
 
-  it('is not triggered by deleting the only plan of an upload, which leaves a fresh Plan 1', async () => {
+  it('deleting the only plan releases its upload and opens the library', async () => {
     const fake = stub()
     const unsub = initAppStatePersistence()
     openDataSet(ID)
     const only = usePlansStore.getState().plans[0].id
     expect(deletePlan(only)).toEqual({ type: 'ok' })
     await new Promise(r => setTimeout(r, 10))
-    expect(plansOf(ID)).toHaveLength(1)
-    expect(fake.records.has(ID)).toBe(true)
+    expect(plansOf(ID)).toHaveLength(0)
+    expect(fake.records.has(ID)).toBe(false)
+    expect(usePlansStore.getState()).toMatchObject({ activePlanId: null, sourceId: null, plans: [] })
     unsub()
   })
 })
@@ -891,17 +897,19 @@ describe('migration of older layouts', () => {
     expect(usePlansStore.getState().plans).toEqual([])
   })
 
-  it('shows the plan of a migrated data set when it loads, and a first visit starts with one empty "Plan 1"', () => {
+  it('shows the plan of a migrated data set when it loads', () => {
     seedLegacySingle('nullius', 'Old plan')
     unsub = restart(unsub)
     openDataSet('nullius')
     expect(useBlockStore.getState().blocks[0].name).toBe('Old plan')
+  })
 
+  it('a first visit has no plan, no data set and nothing written', () => {
     localStorageMock.clear()
+    vi.clearAllMocks()
     unsub = restart(unsub)
-    openDataSet(SEA)
-    expect(plansOf(SEA).map(p => p.name)).toEqual(['Plan 1'])
-    expect(useBlockStore.getState().blocks[0].name).toBe('Factory')
+    expect(usePlansStore.getState()).toMatchObject({ plans: [], activePlanId: null, sourceId: null, opening: null })
+    expect(localStorageMock.setItem).not.toHaveBeenCalled()
   })
 })
 
@@ -1085,29 +1093,26 @@ describe('plan actions', () => {
     expect(activeId()).toBe(firstId)
   })
 
-  it('deletePlan of the only plan leaves a fresh empty "Plan 1" and never re-saves the old key', () => {
+  it('deletePlan of the only plan opens the library and never re-saves the old key', () => {
     const oldId = activeId()
     useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
     expect(deletePlan(oldId)).toEqual({ type: 'ok' })
-    expect(names()).toEqual(['Plan 1'])
-    expect(activeId()).not.toBe(oldId)
+    expect(usePlansStore.getState()).toMatchObject({ activePlanId: null, sourceId: null, plans: [], opening: null })
+    expect(storedList()).toEqual({ lastPlanId: null, plans: [] })
     expect(store[planKey(oldId)]).toBeUndefined()
-    expect(useBlockStore.getState().blocks[0].products).toEqual([])
+    // The block store still holds the deleted plan as a cache; an edit there writes nothing.
     useBlockStore.getState().addProduct({ id: 'g2', itemId: 'copper-plate', extraRate: 60 })
-    expect(store[planKey(oldId)]).toBeUndefined()
+    expect(Object.keys(store).some(k => k.startsWith(PLAN_KEY_PREFIX)), 'no plan key comes back').toBe(false)
+    expect(storedList()).toEqual({ lastPlanId: null, plans: [] })
   })
 
-  it('every action errors while game data is loading or another data set is loaded', () => {
-    const id = activeId()
+  it('opening and creating are refused while game data is loading or another data set is loaded', () => {
     const listed = usePlansStore.getState()
     for (const status of [{ type: 'loading' as const }, loadedStatus('kompetenz-seablock')]) {
       useGameDataStore.setState({ status })
       usePlansStore.setState(listed) // the nullius plan list outlives the data set change
       expect(switchPlan('x').type).toBe('error')
       expect(createPlan().type).toBe('error')
-      expect(duplicatePlan().type).toBe('error')
-      expect(renamePlan(id, 'y').type).toBe('error')
-      expect(deletePlan(id).type).toBe('error')
     }
     expect(names()).toEqual(['Plan 1'])
   })
@@ -1289,15 +1294,18 @@ describe('multiple tabs', () => {
       expect(activeId(), 'now a normal stored plan: deleted elsewhere').not.toBe(created)
     })
 
-    it('keeps the replacement "Plan 1" of a refused deletePlan', () => {
+    it('opens the library when the list write of deleting the only plan is refused; the stored list still names the plan until a reload (documented limitation)', () => {
       const only = activeId()
       const allow = refuseIndexWrites()
       deletePlan(only)
-      const replacement = activeId()
-      expect(replacement).not.toBe(only)
-      syncPlanIndex()
-      expect(activeId()).toBe(replacement)
+      expect(usePlansStore.getState()).toMatchObject({ activePlanId: null, sourceId: null, plans: [] })
+      expect(storedList().plans.map(p => p.id), 'the refused write leaves the stored list as it was').toEqual([only])
       allow()
+      // The tab's list stays empty (the stored one is unchanged, so a sync has nothing to merge); a reload lists the plan again, with an empty body.
+      syncPlanIndex()
+      expect(plans()).toEqual([])
+      unsub = restart(unsub)
+      expect(plans().map(p => p.id)).toEqual([only])
     })
 
     it('keeps a migrated plan that could only be kept in memory', () => {
@@ -1521,15 +1529,12 @@ describe('one plan list', () => {
       expect(plans().at(-1)).toMatchObject({ name: 'Plan 4', dataSet: SEA })
     })
 
-    it('V2: deleting the only plan leaves a fresh "Plan 1" of the same data set', () => {
+    it('V2: deleting the only plan opens the library', () => {
       seed([entry('s1', SEA)], 's1')
       load(SEA)
       expect(deletePlan('s1')).toEqual({ type: 'ok' })
-      const list = storedList().plans
-      expect(list).toHaveLength(1)
-      expect(list[0]).toMatchObject({ name: 'Plan 1', dataSet: SEA })
-      expect(list[0].id).not.toBe('s1')
-      expect(activeId()).toBe(list[0].id)
+      expect(storedList()).toEqual({ lastPlanId: null, plans: [] })
+      expect(usePlansStore.getState()).toMatchObject({ activePlanId: null, sourceId: null, plans: [], opening: null })
       expect(store[planKey('s1')]).toBeUndefined()
     })
 
@@ -1588,14 +1593,14 @@ describe('one plan list', () => {
       expect(activeId()).toBe('n1')
     })
 
-    it('T3: a list another tab emptied gives the tab a fresh "Plan 1" of its data set, written by the sync\'s own open', () => {
+    it('T3: a list another tab emptied puts the tab in the library, without writing the deleted plan back', () => {
       load('nullius')
       const id = activeId()!
       store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: null, plans: [] })
       delete store[planKey(id)]
       expect(renamePlan(id, 'Back')).toEqual({ type: 'error', message: 'That plan no longer exists.' })
-      expect(storedList().plans.map(p => [p.name, p.dataSet])).toEqual([['Plan 1', 'nullius']])
-      expect(activeId()).not.toBe(id)
+      expect(usePlansStore.getState()).toMatchObject({ activePlanId: null, sourceId: null, plans: [], opening: null })
+      expect(storedList()).toEqual({ lastPlanId: null, plans: [] })
       expect(store[planKey(id)], 'the deleted plan is not written back').toBeUndefined()
     })
   })
@@ -2398,3 +2403,331 @@ describe('openPlan', () => {
     })
   })
 })
+
+describe('the plan library', () => {
+  let unsub: () => void
+  beforeEach(() => { unsub = initAppStatePersistence() })
+  afterEach(() => { unsub(); vi.unstubAllGlobals() })
+
+  const SEA = 'kompetenz-seablock'
+  const state = () => usePlansStore.getState()
+  const inLibrary = () => expect(state()).toMatchObject({ activePlanId: null, sourceId: null, opening: null })
+  const GONE = { type: 'error', message: 'That plan no longer exists.' }
+
+  /** Two stored plans, one per bundled data set, restarted from storage; the Nullius one is open. */
+  function seedTwo() {
+    unsub()
+    const n = storePlan('nullius', 'Nullius plan')
+    const s = storePlan(SEA, 'Seablock plan')
+    store[PLAN_LIST_KEY] = JSON.stringify({ ...storedList(), lastPlanId: n })
+    unsub = initAppStatePersistence()
+    openDataSet('nullius')
+    return { n, s }
+  }
+
+  function deferLoads() {
+    const waiting: { id: string; release: () => void }[] = []
+    useGameDataStore.setState({
+      importGameDataUrl: vi.fn((_url: string, id: string) => {
+        useGameDataStore.setState({ status: { type: 'loading' } })
+        return new Promise<void>((resolve) => {
+          const entry = { id, release: () => { if (waiting.at(-1) === entry) useGameDataStore.setState({ status: loadedStatus(id) }); resolve() } }
+          waiting.push(entry)
+        })
+      }),
+    })
+    return { waiting }
+  }
+
+  describe('openLibrary', () => {
+    it('saves the open plan, closes it and leaves lastPlanId alone', () => {
+      const { n } = seedTwo()
+      useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
+      openLibrary()
+      inLibrary()
+      expect(store[planKey(n)]).toContain('iron-plate')
+      expect(storedList().lastPlanId).toBe(n)
+    })
+
+    it('writes nothing for a later block-store edit, and reopening the plan reads its body again', async () => {
+      const { n } = seedTwo()
+      openLibrary()
+      vi.clearAllMocks()
+      useBlockStore.getState().addProduct({ id: 'g2', itemId: 'copper-plate', extraRate: 60 })
+      expect(localStorageMock.setItem).not.toHaveBeenCalled()
+      await expect(openPlan(n)).resolves.toEqual({ type: 'opened' })
+      expect(state().activePlanId).toBe(n)
+      expect(useBlockStore.getState().blocks[0].products).toEqual([])
+    })
+
+    it('drops a load still in flight', async () => {
+      const { s } = seedTwo()
+      const { waiting } = deferLoads()
+      const promise = openPlan(s)
+      expect(state().opening).toMatchObject({ type: 'loading' })
+      openLibrary()
+      inLibrary()
+      waiting[0].release()
+      await expect(promise).resolves.toEqual({ type: 'superseded' })
+      inLibrary()
+    })
+
+    it('is not a way to lose edits: nothing is saved while a plan opens', () => {
+      seedTwo()
+      usePlansStore.setState({ opening: { type: 'error', planId: 'x', dataSet: 'nullius', message: 'boom' } })
+      vi.clearAllMocks()
+      openLibrary()
+      inLibrary()
+      expect(localStorageMock.setItem).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('actions on plans that are not open', () => {
+    it('rename and delete work with no game data loaded and no plan open, and leave lastPlanId alone', () => {
+      const { n, s } = seedTwo()
+      openLibrary()
+      useGameDataStore.setState({ status: { type: 'empty' } })
+      expect(renamePlan(s, 'Sea renamed')).toEqual({ type: 'ok' })
+      expect(storedList().plans.find(p => p.id === s)!.name).toBe('Sea renamed')
+      expect(deletePlan(s)).toEqual({ type: 'ok' })
+      expect(store[planKey(s)]).toBeUndefined()
+      expect(storedList()).toMatchObject({ lastPlanId: n })
+      inLibrary()
+      expect(renamePlan('nope', 'x')).toEqual(GONE)
+      expect(deletePlan('nope')).toEqual(GONE)
+    })
+
+    it('deleting the plan lastPlanId names makes it null, and the library stays', () => {
+      const { n } = seedTwo()
+      openLibrary()
+      expect(deletePlan(n)).toEqual({ type: 'ok' })
+      expect(storedList().lastPlanId).toBeNull()
+      inLibrary()
+    })
+
+    it('deleting a plan that is not the open one keeps the open plan', () => {
+      const { n, s } = seedTwo()
+      expect(deletePlan(s)).toEqual({ type: 'ok' })
+      expect(state().activePlanId).toBe(n)
+      expect(state().sourceId).toBe('nullius')
+    })
+
+    it('duplicatePlan refuses without a plan to copy when none is open', () => {
+      seedTwo()
+      openLibrary()
+      expect(duplicatePlan()).toEqual({ type: 'error', message: 'No plan is open.' })
+    })
+
+    describe('duplicate by id', () => {
+      it('copies the stored body right after the source, with the same data set and fresh ids; the library stays', () => {
+        const { s } = seedTwo()
+        const source = JSON.parse(store[planKey(s)]) as AppState
+        openLibrary()
+        expect(duplicatePlan(s)).toEqual({ type: 'ok' })
+        const list = storedList().plans
+        const at = list.findIndex(p => p.id === s)
+        expect(list[at + 1]).toMatchObject({ name: 'Plan 1 (copy)', dataSet: SEA })
+        const copy = JSON.parse(store[planKey(list[at + 1].id)]) as AppState
+        expect(copy.blocks[0].name).toBe('Seablock plan')
+        expect(copy.blocks[0].id).not.toBe(source.blocks[0].id)
+        inLibrary()
+      })
+
+      it('copies an empty plan when the body is missing', () => {
+        const { s } = seedTwo()
+        delete store[planKey(s)]
+        openLibrary()
+        expect(duplicatePlan(s)).toEqual({ type: 'ok' })
+        const copy = storedList().plans.find(p => p.name.endsWith('(copy)'))!
+        expect((JSON.parse(store[planKey(copy.id)]) as AppState).blocks).toHaveLength(1)
+      })
+
+      it('errors, with no entry and no key, when the body cannot be read', () => {
+        const { s } = seedTwo()
+        store[planKey(s)] = '{nope'
+        openLibrary()
+        const keys = Object.keys(store).length
+        expect(duplicatePlan(s)).toEqual({ type: 'error', message: "This plan's content cannot be read." })
+        expect(storedList().plans).toHaveLength(2)
+        expect(Object.keys(store)).toHaveLength(keys)
+      })
+
+      it('errors, with no entry, when storage refuses the body', () => {
+        const { s } = seedTwo()
+        openLibrary()
+        const allow = refuseWrites(key => key.startsWith(PLAN_KEY_PREFIX))
+        expect(duplicatePlan(s)).toEqual({ type: 'error', message: 'Could not store the copy.' })
+        allow()
+        expect(storedList().plans).toHaveLength(2)
+        expect(state().plans).toHaveLength(2)
+      })
+
+      it('refuses an unknown plan', () => {
+        seedTwo()
+        openLibrary()
+        expect(duplicatePlan('nope')).toEqual(GONE)
+      })
+    })
+  })
+
+  describe('readStoredPlan and storedBlockCount', () => {
+    it('reads without quarantining; an unreadable body is null, a missing one an empty plan', () => {
+      const { s } = seedTwo()
+      expect(readStoredPlan(s)?.blocks[0].name).toBe('Seablock plan')
+      expect(readStoredPlan('missing')?.blocks).toHaveLength(1)
+      store[planKey(s)] = '{nope'
+      expect(readStoredPlan(s)).toBeNull()
+      expect(store[planKey(s)]).toBe('{nope')
+      expect(Object.keys(store).some(k => k.endsWith(':corrupt'))).toBe(false)
+    })
+
+    it('counts the blocks of the open plan live and of another plan from storage', () => {
+      const { s } = seedTwo()
+      useBlockStore.getState().addBlock()
+      expect(storedBlockCount(usePlansStore.getState().activePlanId!)).toBe(2)
+      expect(storedBlockCount(s)).toBe(1)
+      store[planKey(s)] = '{nope'
+      expect(storedBlockCount(s)).toBeNull()
+    })
+  })
+
+  describe('exportStoredPlan', () => {
+    it('stamps a bundled plan with its data set; the version only when it is loaded or known', () => {
+      const { s } = seedTwo()
+      const noVersion = exportStoredPlan(s)
+      expect(noVersion.type).toBe('ok')
+      if (noVersion.type !== 'ok') return
+      const stamp = (JSON.parse(noVersion.json) as { dataSet: Record<string, unknown> }).dataSet
+      expect(stamp).toEqual({ id: SEA, name: 'Seablock' })
+      expect(noVersion.fileName).toMatch(/^factorio-plan-plan-1-\d{4}-\d{2}-\d{2}\.json$/)
+      const known = exportStoredPlan(s, '2.0.9')
+      expect(known.type === 'ok' && (JSON.parse(known.json) as { dataSet: { factorioVersion: string } }).dataSet.factorioVersion).toBe('2.0.9')
+    })
+
+    it('uses the loaded data\'s version for the loaded data set', () => {
+      const { n } = seedTwo()
+      useGameDataStore.setState({ status: { type: 'loaded', gameData: { factorioVersion: '2.0.7' } as unknown as GameData, sourceId: 'nullius' } })
+      const r = exportStoredPlan(n, '9.9.9')
+      expect(r.type === 'ok' && (JSON.parse(r.json) as { dataSet: { factorioVersion: string } }).dataSet.factorioVersion).toBe('2.0.7')
+    })
+
+    it('stamps an upload plan with its file name', () => {
+      unsub()
+      const id = storePlan('custom:mine.json#0000000a', 'Mine')
+      unsub = initAppStatePersistence()
+      const r = exportStoredPlan(id)
+      expect(r.type === 'ok' && (JSON.parse(r.json) as { dataSet: { id: string; name: string } }).dataSet).toMatchObject({ id: 'custom:mine.json#0000000a', name: 'mine.json' })
+    })
+
+    it('writes no stamp for a plan with no data set', () => {
+      unsub()
+      const id = storePlan('nullius', 'X')
+      store[PLAN_LIST_KEY] = JSON.stringify({ ...storedList(), plans: storedList().plans.map(p => ({ ...p, dataSet: null })) })
+      unsub = initAppStatePersistence()
+      const r = exportStoredPlan(id)
+      expect(r.type === 'ok' && 'dataSet' in JSON.parse(r.json)).toBe(false)
+    })
+
+    it('errors for an unreadable body and for a missing plan', () => {
+      const { s } = seedTwo()
+      store[planKey(s)] = '{nope'
+      expect(exportStoredPlan(s)).toEqual({ type: 'error', message: "This plan's content cannot be read." })
+      expect(exportStoredPlan('nope')).toEqual(GONE)
+    })
+  })
+
+  describe('loadDataSetForImport', () => {
+    it('loads the data set and resolves loaded', async () => {
+      await expect(loadDataSetForImport('nullius')).resolves.toEqual({ type: 'loaded' })
+      expect(useGameDataStore.getState().status).toMatchObject({ type: 'loaded', sourceId: 'nullius' })
+    })
+
+    it('does not load again when it is the loaded one, unless reload is asked', async () => {
+      useGameDataStore.setState({ status: loadedStatus('nullius') })
+      const importUrl = vi.fn(async (_url: string, id: string) => { useGameDataStore.setState({ status: loadedStatus(id) }) })
+      useGameDataStore.setState({ importGameDataUrl: importUrl })
+      await expect(loadDataSetForImport('nullius')).resolves.toEqual({ type: 'loaded' })
+      expect(importUrl).not.toHaveBeenCalled()
+      await loadDataSetForImport('nullius', { reload: true })
+      expect(importUrl).toHaveBeenCalledTimes(1)
+    })
+
+    it('fails while a plan is open', async () => {
+      seedTwo()
+      await expect(loadDataSetForImport('nullius')).resolves.toEqual({ type: 'failed', message: 'Open the plan library first.' })
+    })
+
+    it('fails when another load took over', async () => {
+      const json = JSON.stringify(makeMenuGameData())
+      const id = uploadSourceId(json, 'mine.json')
+      vi.stubGlobal('indexedDB', makeFakeIndexedDb({ version: 2, records: { [id]: { json, filename: 'mine.json', uploadedAt: T0 } } }).factory)
+      const promise = loadDataSetForImport(id)
+      void loadDataSetForImport('nullius')
+      await expect(promise).resolves.toEqual({ type: 'failed', message: 'Another plan opened meanwhile.' })
+    })
+
+    it('fails for an upload that is not stored', async () => {
+      vi.stubGlobal('indexedDB', makeFakeIndexedDb({ version: 2, records: {} }).factory)
+      await expect(loadDataSetForImport('custom:gone.json#0000000a')).resolves.toEqual({ type: 'failed', message: 'That game data file is not stored in this browser.' })
+    })
+  })
+
+  describe('importPlanAsNew from the library', () => {
+    const imported = () => {
+      const block = makeEmptyBlock('Imported')
+      return { blocks: [block], activeBlockId: block.id, horizonTechnologyIds: [], defaultMachineOverrides: {} }
+    }
+
+    it('lists a plan of the loaded data set, stores its body with fresh ids, writes lastPlanId and opens it', () => {
+      useGameDataStore.setState({ status: loadedStatus('nullius') })
+      const appState = imported()
+      expect(importPlanAsNew(appState, 'nullius', 'My plan.json')).toEqual({ type: 'ok' })
+      const [entry] = storedList().plans
+      expect(entry).toMatchObject({ name: 'My plan', dataSet: 'nullius' })
+      expect(storedList().lastPlanId).toBe(entry.id)
+      expect((JSON.parse(store[planKey(entry.id)]) as AppState).blocks[0].id).not.toBe(appState.blocks[0].id)
+      expect(state()).toMatchObject({ activePlanId: entry.id, sourceId: 'nullius' })
+      expect(useBlockStore.getState().blocks[0].name).toBe('Imported')
+    })
+
+    it('refuses a source id that is not the loaded data set', () => {
+      useGameDataStore.setState({ status: loadedStatus('nullius') })
+      expect(importPlanAsNew(imported(), SEA, 'x.json')).toEqual({ type: 'error', message: 'The loaded game data changed; pick the file again.' })
+      expect(state().plans).toEqual([])
+    })
+
+    it('refuses while no game data is loaded', () => {
+      expect(importPlanAsNew(imported(), 'nullius', 'x.json')).toEqual({ type: 'error', message: 'Load game data first.' })
+    })
+
+    it('lists nothing when storage refuses the body', () => {
+      useGameDataStore.setState({ status: loadedStatus('nullius') })
+      const allow = refuseWrites(key => key.startsWith(PLAN_KEY_PREFIX))
+      expect(importPlanAsNew(imported(), 'nullius', 'x.json')).toEqual({ type: 'error', message: 'Could not store the plan.' })
+      allow()
+      expect(state().plans).toEqual([])
+      expect(store[PLAN_LIST_KEY]).toBeUndefined()
+    })
+  })
+
+  describe('other tabs', () => {
+    it('lists a plan another tab added without opening it', () => {
+      const { n } = seedTwo()
+      openLibrary()
+      store[PLAN_LIST_KEY] = JSON.stringify({ ...storedList(), plans: [...storedList().plans, { id: 'x', name: 'Other', dataSet: 'nullius', updatedAt: T0 }] })
+      syncPlanIndex()
+      expect(state().plans.map(p => p.id)).toEqual([n, expect.any(String), 'x'])
+      inLibrary()
+    })
+
+    it('leaves the library when another tab deletes plans', () => {
+      seedTwo()
+      openLibrary()
+      store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: null, plans: [] })
+      syncPlanIndex()
+      expect(state().plans).toEqual([])
+      inLibrary()
+    })
+  })
+})
+

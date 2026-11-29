@@ -1,7 +1,10 @@
 import { expect, type Download, type FileChooser, type Locator, type Page } from '@playwright/test'
 
-/** The workspace button: named after the active plan, or inviting a data set pick. */
-export const menuTrigger = (page: Page) => page.getByRole('button', { name: /^(Plan: |Choose game data)/ })
+/** The workspace button: named after the shown plan, or "All plans" in the plan library. */
+// Scoped to the top bar: the opening screens have an All plans button of their own.
+export const menuTrigger = (page: Page) => page.getByTestId('top-bar').getByRole('button', { name: /^(Plan: |All plans)/ })
+/** The plan library, shown while no plan is open. */
+export const libraryView = (page: Page) => page.getByTestId('plan-library')
 export const appMenu = (page: Page) => page.getByRole('menu', { name: 'Plan and game data' })
 
 /** Open the workspace menu (no-op when already open) and return it. */
@@ -16,9 +19,9 @@ export async function closeAppMenu(page: Page): Promise<void> {
   await expect(appMenu(page)).toBeHidden()
 }
 
-/** Wait until the start has settled on the first-visit screen or on a plan (it may still be loading its data set). */
+/** Wait until the start has settled on the plan library or on a plan (it may still be loading its data set). */
 export async function appStarted(page: Page): Promise<void> {
-  await expect(page.getByText('Load game data to begin').or(page.getByRole('button', { name: /^Plan: / }))).toBeVisible({ timeout: 15000 })
+  await expect(libraryView(page).or(page.getByRole('button', { name: /^Plan: / }))).toBeVisible({ timeout: 15000 })
 }
 
 /** The trigger's label suffixes of a plan that has not opened (see `WorkspaceMenu`). */
@@ -43,17 +46,11 @@ export async function expectPlanOpen(page: Page, opts: { timeout?: number } = {}
 const expectOpened = (page: Page) => expectPlanOpen(page)
 
 /**
- * Work on a plan of a bundled data set and wait for it to load. On a first visit this picks the game in the start
- * screen (which makes "Plan 1"); otherwise it opens the first plan of that game from the menu, and makes a new one
- * when there is none.
+ * Work on a plan of a bundled data set and wait for it to load: opens the first plan of that game from the menu,
+ * and makes a new one when there is none (the menu lists no plan in an empty library).
  */
 export async function selectDataset(page: Page, label: 'Nullius' | 'Seablock'): Promise<void> {
   await appStarted(page)
-  if (await page.getByText('Load game data to begin').isVisible()) {
-    await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: label, exact: true }).click()
-    await expectOpened(page)
-    return
-  }
   const menu = await openAppMenu(page)
   const item = menu.getByRole('menuitemradio').filter({ has: page.locator('[data-testid="plan-data-set"]', { hasText: new RegExp(`^${label}$`) }) }).first()
   if (await item.count() > 0) {
@@ -66,11 +63,20 @@ export async function selectDataset(page: Page, label: 'Nullius' | 'Seablock'): 
   await expectOpened(page)
 }
 
-/** Make a new plan for a game (a bundled data set's label, or a stored upload's file name) through the menu's New plan dialog, and wait for it to open. */
-export async function newPlan(page: Page, label: string): Promise<void> {
-  const menu = await openAppMenu(page)
-  await menu.getByRole('menuitem', { name: 'New plan', exact: true }).click()
+/** Open the New plan dialog: from the library's button when it is shown, else from the menu's tile. */
+export async function openNewPlanDialog(page: Page): Promise<void> {
+  if (await libraryView(page).isVisible()) {
+    await libraryView(page).getByRole('button', { name: 'New plan', exact: true }).click()
+  } else {
+    const menu = await openAppMenu(page)
+    await menu.getByRole('menuitem', { name: 'New plan', exact: true }).click()
+  }
   await page.getByRole('heading', { name: 'New plan' }).waitFor()
+}
+
+/** Make a new plan for a game (a bundled data set's label, or a stored upload's file name) through the New plan dialog, and wait for it to open. */
+export async function newPlan(page: Page, label: string): Promise<void> {
+  await openNewPlanDialog(page)
   await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: label, exact: true }).click()
   await expect(page.getByRole('heading', { name: 'New plan' })).toBeHidden({ timeout: 15000 })
   await expectOpened(page)

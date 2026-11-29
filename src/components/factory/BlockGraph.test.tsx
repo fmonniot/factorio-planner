@@ -127,11 +127,6 @@ describe('BlockGraph', () => {
     useGameDataStore.setState({ status: { type: 'empty' } })
   })
 
-  it('renders no button without game data', () => {
-    render(<BlockGraphButton />)
-    expect(screen.queryByRole('button', { name: 'Factory overview' })).toBeNull()
-  })
-
   it('shows the blocks and the connection between them', () => {
     setup({ connected: true })
     render(<BlockGraphButton />)

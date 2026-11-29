@@ -126,13 +126,6 @@ describe('ProductionTable', () => {
     expect(button).toHaveAttribute('data-tip', 'Add recipe (R)')
   })
 
-  it('ignores R without game data', () => {
-    useGameDataStore.setState({ status: { type: 'empty' } })
-    render(<ProductionTable />)
-    expect(fireEvent.keyDown(document.body, { key: 'r', cancelable: true })).toBe(true)
-    expect(screen.queryByRole('heading', { name: 'Add recipe' })).not.toBeInTheDocument()
-  })
-
   it('shows the Add recipe button in the toolbar instead of a footer when nodes exist', async () => {
     const block = useBlockStore.getState().blocks[0]
     const rootPlan = { ...block.rootPlan, nodes: [existingNode] }

@@ -4,6 +4,7 @@ import path from 'path'
 import { openHorizonTree, closeHorizonTree } from './support/horizon'
 import { sidePanel, selectRow, openMachinePicker } from './support/sidePanel'
 import { slot, detail } from './support/summary'
+import { uploadGameData } from './support/uploads'
 
 const FIXTURE_PATH = path.resolve('e2e/fixtures/game-data-horizon.json')
 
@@ -104,12 +105,11 @@ function heatFixture() {
 }
 
 async function upload(page: Page, data: unknown) {
-  await page.locator('input[type="file"]').setInputFiles({
+  await uploadGameData(page, {
     name: 'game-data-power.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(data)),
   })
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 }
 
 /** Open Add product, pick Electricity in the Power tab with `amount` MW. */

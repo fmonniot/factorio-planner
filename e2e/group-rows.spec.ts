@@ -43,7 +43,6 @@ function everyKindPlan(outPath: string): string {
 async function open(page: Page, fixture: string, viewport = { width: 1440, height: 900 }) {
   await page.setViewportSize(viewport)
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr [data-variant], main table tbody tr [data-direction]').first()).toBeVisible({ timeout: 10000 })
 }
 

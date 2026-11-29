@@ -74,7 +74,6 @@ async function closeRules(page: Page) {
 
 async function open(page: Page, fixture: string) {
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(acidRow(page)).toBeVisible({ timeout: 10000 })
   await page.getByRole('button', { name: 'Expand Methanol line' }).click()
   await expect(methanolRow(page)).toBeVisible()

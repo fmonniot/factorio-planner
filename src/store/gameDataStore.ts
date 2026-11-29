@@ -137,3 +137,10 @@ export const useGameDataStore = create<GameDataStoreState>((set) => ({
 export function selectGameData(state: GameDataStoreState): GameData | undefined {
   return state.status.type === 'loaded' ? state.status.gameData : undefined
 }
+
+/** The loaded GameData for the editor, which mounts only with a plan and its data set; throws when nothing is loaded. */
+export function useGameData(): GameData {
+  const g = useGameDataStore(selectGameData)
+  if (!g) throw new Error('useGameData: no game data loaded; the editor mounts only with a plan and its data set')
+  return g
+}

@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { selectRow } from './support/sidePanel'
 import fs from 'fs'
 import path from 'path'
+import { uploadGameData } from './support/uploads'
 
 const FIXTURE_PATH = path.resolve('e2e/fixtures/game-data-horizon.json')
 
@@ -18,12 +19,11 @@ function makeGameData(energyType: 'fluid-burner' | 'void') {
 }
 
 async function upload(page: Page, data: unknown) {
-  await page.locator('input[type="file"]').setInputFiles({
+  await uploadGameData(page, {
     name: 'game-data-fluid-burner.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(data)),
   })
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 }
 
 /** 60 iron plates per minute smelted by one row. */

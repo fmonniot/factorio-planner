@@ -189,6 +189,7 @@ function renderRow(props: Partial<Parameters<typeof RecipeRow>[0]> = {}) {
 }
 
 beforeEach(() => {
+  useGameDataStore.setState({ status: { type: 'loaded', gameData: mockGameData, sourceId: 'test' } })
   const block = makeEmptyBlock('Test')
   const rootPlan = { ...block.rootPlan, nodes: [ironPlateRecipeNode] }
   useBlockStore.setState({

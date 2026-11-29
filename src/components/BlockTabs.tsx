@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { useOverlayOpen } from './factory/sidePanel/useDismiss'
 import { createPortal } from 'react-dom'
 import { useBlockStore } from '../store/blockStore'
-import { useGameDataStore, selectGameData } from '../store/gameDataStore'
+import { useGameData } from '../store/gameDataStore'
 
 // ---------------------------------------------------------------------------
 // Icon URL helper
@@ -40,9 +40,9 @@ function BlockContextMenu({ blockId, anchor, onClose, onRename }: ContextMenuPro
   const resetBlockColor = useBlockStore(s => s.resetBlockColor)
   const currentColor = useBlockStore(s => s.blocks.find(b => b.id === blockId)?.color)?.toLowerCase()
   const colorAuto = useBlockStore(s => s.blocks.find(b => b.id === blockId)?.colorAuto) === true
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const firstItemId = blocks.find(b => b.id === blockId)?.products[0]?.itemId
-  const firstItem = firstItemId === undefined ? undefined : gameData?.items[firstItemId]
+  const firstItem = firstItemId === undefined ? undefined : gameData.items[firstItemId]
   const index = blocks.findIndex(b => b.id === blockId)
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ x: anchor.left, y: anchor.bottom + 4 })
@@ -208,7 +208,6 @@ interface BlockTabProps {
   index: number
   isActive: boolean
   onClick: () => void
-  disabled: boolean
   /** Id of the tab being dragged, or null when no tab drag is in progress. */
   dragging: string | null
   onDragStart: (blockId: string) => void
@@ -247,9 +246,9 @@ function TabTooltip({ anchor, name }: { anchor: DOMRect; name: string }) {
   )
 }
 
-function BlockTab({ blockId, index, isActive, onClick, disabled, dragging, onDragStart, onDragEnd, onDrop }: BlockTabProps) {
+function BlockTab({ blockId, index, isActive, onClick, dragging, onDragStart, onDragEnd, onDrop }: BlockTabProps) {
   const block = useBlockStore(s => s.blocks.find(b => b.id === blockId))
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const renameBlock = useBlockStore(s => s.renameBlock)
   const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null)
   const [renaming, setRenaming] = useState(false)
@@ -283,7 +282,7 @@ function BlockTab({ blockId, index, isActive, onClick, disabled, dragging, onDra
   if (!block) return null
 
   const firstGoal = block.products[0]
-  const firstItem = firstGoal ? gameData?.items[firstGoal.itemId] : undefined
+  const firstItem = firstGoal ? gameData.items[firstGoal.itemId] : undefined
   const iconFailed = firstItem !== undefined && failedIcon === firstItem.iconPath
 
   function showTip() {
@@ -299,7 +298,6 @@ function BlockTab({ blockId, index, isActive, onClick, disabled, dragging, onDra
   }
 
   function startRename() {
-    if (disabled) return
     setTipRect(null)
     setRenaming(true)
   }
@@ -307,11 +305,10 @@ function BlockTab({ blockId, index, isActive, onClick, disabled, dragging, onDra
   function handleContextMenu(e: React.MouseEvent) {
     e.preventDefault()
     setTipRect(null)
-    if (!disabled && wrapperRef.current) setMenuAnchor(wrapperRef.current.getBoundingClientRect())
+    if (wrapperRef.current) setMenuAnchor(wrapperRef.current.getBoundingClientRect())
   }
 
   function handleDragStart(e: React.DragEvent) {
-    if (disabled) return
     e.dataTransfer.setData(DRAG_TYPE, blockId)
     e.dataTransfer.effectAllowed = 'move'
     setMenuAnchor(null)
@@ -321,7 +318,7 @@ function BlockTab({ blockId, index, isActive, onClick, disabled, dragging, onDra
 
   /** Which half of this tab the pointer is over, or null when a drop here would not move anything. */
   function computeSide(e: React.DragEvent): 'before' | 'after' | null {
-    if (disabled || dragging === null) return null
+    if (dragging === null) return null
     const rect = e.currentTarget.getBoundingClientRect()
     const side = e.clientX - rect.left < rect.width / 2 ? 'before' : 'after'
     const toIndex = side === 'before' ? index : index + 1
@@ -368,7 +365,7 @@ function BlockTab({ blockId, index, isActive, onClick, disabled, dragging, onDra
       ref={wrapperRef}
       data-testid="block-tab"
       data-block-id={blockId}
-      draggable={!disabled}
+      draggable
       onDragStart={handleDragStart}
       onDragEnd={() => { setDropSide(null); onDragEnd() }}
       onDragOver={handleDragOver}
@@ -388,10 +385,9 @@ function BlockTab({ blockId, index, isActive, onClick, disabled, dragging, onDra
         onMouseLeave={() => setTipRect(null)}
         onFocus={handleFocus}
         onBlur={() => setTipRect(null)}
-        disabled={disabled}
         className={`
           relative flex items-center min-w-0 flex-1 h-8 rounded-t text-xs border border-b-0
-          transition-colors select-none disabled:opacity-40 disabled:cursor-not-allowed
+          transition-colors select-none
           ${isActive
             ? 'gap-1.5 max-w-44 pl-2 pr-3 bg-gray-800 border-gray-700 text-gray-100'
             : 'justify-center border-transparent text-gray-400 hover:bg-gray-800/50 hover:text-gray-200 focus-visible:bg-gray-800/50 focus-visible:text-gray-200 outline-none'
@@ -454,11 +450,11 @@ function ListIcon() {
 }
 
 /** A 28px icon button, always visible, that opens the list of every block. */
-function BlockListButton({ editable }: { editable: boolean }) {
+function BlockListButton() {
   const blocks = useBlockStore(s => s.blocks)
   const activeBlockId = useBlockStore(s => s.activeBlockId)
   const setActiveBlock = useBlockStore(s => s.setActiveBlock)
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
 
   return (
     <span className="relative group self-center shrink-0">
@@ -467,14 +463,13 @@ function BlockListButton({ editable }: { editable: boolean }) {
         ariaLabel="All blocks"
         menuLabel="All blocks"
         align="left"
-        disabled={!editable}
         hideCaret
         triggerClassName="w-7 h-7 rounded-md flex items-center justify-center text-gray-300 hover:bg-gray-800 hover:text-gray-100 focus-visible:bg-gray-800 focus-visible:text-gray-100 outline-none disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
         panelClassName="max-h-[calc(100vh-4rem)] overflow-y-auto"
       >
         {close => blocks.map(b => {
           const goal = b.products[0]
-          const firstItem = goal ? gameData?.items[goal.itemId] : undefined
+          const firstItem = goal ? gameData.items[goal.itemId] : undefined
           return (
             <button
               key={b.id}
@@ -500,12 +495,11 @@ function BlockListButton({ editable }: { editable: boolean }) {
 // Add block (a tool button in the top bar's right-hand group)
 // ---------------------------------------------------------------------------
 
-/** The tool-row button that appends a block. Disabled with the tabs until game data is loaded. */
+/** The tool-row button that appends a block. */
 export function AddBlockButton() {
   const addBlock = useBlockStore(s => s.addBlock)
-  const editable = useGameDataStore(s => s.status.type === 'loaded')
   return (
-    <IconButton label="Add block" onClick={addBlock} disabled={!editable} iconClass="text-gray-300">
+    <IconButton label="Add block" onClick={addBlock} iconClass="text-gray-300">
       <PlusIcon className="w-[17px] h-[17px]" />
     </IconButton>
   )
@@ -523,9 +517,6 @@ export function BlockTabs() {
   const activeBlockId = useBlockStore(s => s.activeBlockId)
   const setActiveBlock = useBlockStore(s => s.setActiveBlock)
   const moveBlock = useBlockStore(s => s.moveBlock)
-  // The plan on screen only belongs to the selected data set once its data has
-  // loaded; until then the tabs are read-only so no edit lands in the wrong plan.
-  const editable = useGameDataStore(s => s.status.type === 'loaded')
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
 
@@ -551,7 +542,7 @@ export function BlockTabs() {
 
   return (
     <div className="self-stretch flex items-end gap-1 min-w-0">
-      <BlockListButton editable={editable} />
+      <BlockListButton />
       {/* -mb-px lets the active tab overlap the top bar's border; it sits on the scroller so the strip does not clip it */}
       <div
         ref={scrollerRef}
@@ -567,7 +558,6 @@ export function BlockTabs() {
             index={i}
             isActive={block.id === activeBlockId}
             onClick={() => setActiveBlock(block.id)}
-            disabled={!editable}
             dragging={draggingId}
             onDragStart={setDraggingId}
             onDragEnd={() => setDraggingId(null)}

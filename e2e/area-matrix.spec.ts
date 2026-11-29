@@ -24,7 +24,6 @@ const matrix = (page: Page, block = 'Hydrogen') => page.getByRole('table', { nam
 
 async function open(page: Page): Promise<void> {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(row(page, ROOT_ELEC)).toBeVisible({ timeout: 10000 })
   await openAreas(page)
 }
@@ -160,7 +159,6 @@ test('Escape closes the viewer', async ({ page }) => {
  */
 test('counterpart figures follow the solver routes', async ({ page }) => {
   await loadPlanFixture(page, path.resolve('e2e/fixtures/area-routes.json'))
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(row(page, 'ffff0004-0000-0000-0000-000000000001')).toBeVisible({ timeout: 10000 })
   await openAreas(page)
 
@@ -193,7 +191,6 @@ test('counterpart figures follow the solver routes', async ({ page }) => {
  */
 test('From outside splits connected supply from imports', async ({ page }) => {
   await loadPlanFixture(page, path.resolve('e2e/fixtures/area-matrix-connected.json'))
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(row(page, ROOT_ELEC)).toBeVisible({ timeout: 10000 })
   await openAreas(page)
   await pickAreasBlock(page, /^Hydrogen 2/)

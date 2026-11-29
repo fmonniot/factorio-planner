@@ -13,7 +13,6 @@ const acidRow = (page: Page) =>
 
 async function openList(page: Page): Promise<Locator> {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(slot(page, 'Ingredients', 'Compressed oxygen')).toBeVisible({ timeout: 10000 })
   const control = await openSources(page, acidRow(page), 'nullius-oxygen')
   await expect(control.getByTestId('sources-list')).toBeVisible()

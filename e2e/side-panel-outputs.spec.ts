@@ -20,7 +20,6 @@ const row = (page: Page, id: string) => page.locator(`main tr[data-node-id="${id
 
 async function load(page: Page, fixture: string) {
   await loadPlanFixture(page, fixture)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.locator('main table tbody tr').first()).toBeVisible({ timeout: 10000 })
 }
 

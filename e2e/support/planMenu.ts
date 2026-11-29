@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
-import { menuTrigger, appMenu, openAppMenu } from './appMenu'
+import { menuTrigger, appMenu, openAppMenu, libraryView } from './appMenu'
 
 export { newPlan } from './appMenu'
 
@@ -9,9 +9,10 @@ export const planMenu = (page: Page): Locator => appMenu(page)
 /** Open the workspace menu (no-op when already open) and return it. */
 export const openPlanMenu = openAppMenu
 
-/** Names of all plans, of every data set, in menu order; leaves the menu closed. */
+/** Names of all plans, of every data set, in menu order (none in an empty library); leaves the menu closed. */
 export async function planNames(page: Page): Promise<string[]> {
   const menu = await openPlanMenu(page)
+  // An empty library has no Plans group.
   const names = await menu.getByRole('group', { name: 'Plans' }).getByRole('menuitemradio').evaluateAll(els => els.map(el => el.getAttribute('aria-label') ?? ''))
   await page.keyboard.press('Escape')
   await expect(planMenu(page)).toBeHidden()
@@ -47,3 +48,14 @@ export async function deleteActivePlan(page: Page): Promise<void> {
   await menu.getByRole('menuitem', { name: 'Delete plan' }).click()
   await page.getByRole('button', { name: 'Delete plan' }).click()
 }
+
+/** Go to the plan library through the menu's All plans item. */
+export async function openLibrary(page: Page): Promise<void> {
+  const menu = await openPlanMenu(page)
+  await menu.getByRole('menuitem', { name: 'All plans' }).click()
+  await expect(libraryView(page)).toBeVisible()
+}
+
+/** A row of the plan library, by plan name. */
+export const libraryRow = (page: Page, name: string): Locator =>
+  page.getByTestId('plan-row').filter({ has: page.getByRole('button', { name: `Open ${name}`, exact: true }) })

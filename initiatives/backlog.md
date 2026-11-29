@@ -14,7 +14,6 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 ## Bugs
 
 
-- [ ] **Delete and Rename dialogs follow the shown plan.** `PlanMenu.tsx` computes their target from the plan shown, so when another tab deletes the open plan the dialog moves to the next plan and confirming acts on it ('Delete plan "Iron"?' turns into '"Gears"?' and one click deletes Gears). Pin the plan id when the dialog opens and close the dialog if that plan is gone.
 - [ ] **Modals have no dialog semantics.** `Modal.tsx` has no `role="dialog"`, `aria-modal` or `aria-labelledby`, and focus neither moves into a modal nor stays inside it. Applies to every modal, the New plan dialog included.
 
 ## Sharing

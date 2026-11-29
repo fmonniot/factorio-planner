@@ -20,7 +20,6 @@ const ironPlateGoal = (page: Page) => slotById(page, 'Products', 'nullius-iron-p
 
 async function setup(page: Page) {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(plateSlot(page)).toBeVisible({ timeout: 10000 })
 }
 

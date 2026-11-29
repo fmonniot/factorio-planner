@@ -1,14 +1,15 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
 import { loadPlanFixture } from './support/loadPlan'
-import { exportPlan } from './support/appMenu'
+import { readFileSync } from 'fs'
+import { exportPlan, selectDataset } from './support/appMenu'
+import { renameActivePlan, openLibrary, libraryRow } from './support/planMenu'
+import { uploadGameData } from './support/uploads'
 
 const GAME_DATA_PATH = path.resolve('public/data/nullius/game-data.json')
 
 async function loadGameData(page: import('@playwright/test').Page) {
-  const fileInput = page.locator('input[type="file"]')
-  await fileInput.setInputFiles(GAME_DATA_PATH)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
+  await uploadGameData(page, GAME_DATA_PATH)
 }
 
 test.describe('Plan export', () => {
@@ -73,11 +74,34 @@ test.describe('Plan export', () => {
     }
 
     await loadPlanFixture(page, fixturePath)
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
     // The recipe row should appear after reload without UI interaction.
     await expect(
       page.locator('main table tbody tr').filter({ has: page.locator('[data-testid="recipe-name"][data-tip="Chemistry research 1"]') }).first()
     ).toBeVisible()
   })
+
+  test('Export from a library row downloads the stored plan with the stamp of its game', async ({ page }) => {
+    await page.goto('./')
+    await page.evaluate(() => { localStorage.clear(); localStorage.setItem('factorio-planner:ui', JSON.stringify({ summaryCollapsed: false })) })
+    await page.reload()
+    await selectDataset(page, 'Seablock')
+    await renameActivePlan(page, 'Sea run')
+    await page.getByRole('button', { name: 'Add product', exact: true }).click()
+    await page.locator('.fixed.inset-0').getByLabel('Amount').fill('60')
+    await page.locator('.fixed.inset-0').locator('[data-testid="item-slot"]:not([aria-disabled])').first().click()
+    await selectDataset(page, 'Nullius')
+    await openLibrary(page)
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      libraryRow(page, 'Sea run').getByRole('button', { name: 'Export Sea run', exact: true }).click(),
+    ])
+    expect(download.suggestedFilename()).toMatch(/^factorio-plan-sea-run-\d{4}-\d{2}-\d{2}\.json$/)
+    const parsed = JSON.parse(readFileSync((await download.path())!, 'utf8'))
+    expect(parsed.dataSet).toMatchObject({ id: 'kompetenz-seablock', name: 'Seablock' })
+    expect(parsed.blocks.length).toBeGreaterThan(0)
+    expect(parsed.blocks[0].products).toHaveLength(1)
+  })
 })
+

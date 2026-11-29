@@ -10,7 +10,6 @@ const HYDROGEN = 'nullius-hydrogen'
 test.describe('duplicate products on load', () => {
   test('a plan saved with two products of one item shows one slot, with the summed extra output saved back', async ({ page }) => {
     await loadPlanFixture(page, FIXTURE)
-    await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
     const slots = pane(page, 'Products').getByTestId('summary-slot')
     await expect(slots).toHaveCount(2)
     await expect(pane(page, 'Products').locator(`[data-testid="summary-slot"][data-item-id="${HYDROGEN}"]`)).toHaveCount(1)

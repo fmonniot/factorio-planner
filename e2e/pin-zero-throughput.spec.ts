@@ -22,7 +22,6 @@ test('can pin a recipe even when initial throughput is 0', async ({ page }) => {
   await loadPlanFixture(page, path.resolve('e2e/fixtures/pin-recipe-not-working.json'))
 
   // Wait for game data to load.
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
   // The saline-electrolysis row must be present (proves the fixture loaded).
   const row = page.locator('main table tbody tr')

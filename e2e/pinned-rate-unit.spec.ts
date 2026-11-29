@@ -12,7 +12,6 @@ import { selectRow } from './support/sidePanel'
  */
 test('pinned rate is stored per minute and shown in the current unit', async ({ page }) => {
   await loadPlanFixture(page, path.resolve('e2e/fixtures/pin-recipe-not-working.json'))
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
   const row = page.locator('main table tbody tr')
     .filter({ has: page.locator('[data-testid="recipe-name"][data-tip="Saline electrolysis"]') }).first()

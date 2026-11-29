@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useDismiss } from './sidePanel/useDismiss'
 import { createPortal } from 'react-dom'
 import { useBlockStore } from '../../store/blockStore'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
+import { useGameData } from '../../store/gameDataStore'
 import { useSolverStore, selectBlockResults, selectFlows } from '../../store/solverStore'
 import { useUiStore } from '../../store/uiStore'
 import { takeCandidates, requestCandidates, requestBlockerTitle } from '../../store/connections'
@@ -37,7 +37,7 @@ export function ConnectionMenu({ itemId, x, y, onClose, onMakeInNewBlock }: Conn
   const addInputConnection = useBlockStore(s => s.addInputConnection)
   const results = useSolverStore(selectBlockResults)
   const flows = useSolverStore(selectFlows)
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const rateUnit = useUiStore(s => s.rateUnit)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -69,13 +69,13 @@ export function ConnectionMenu({ itemId, x, y, onClose, onMakeInNewBlock }: Conn
     el.style.top = `${Math.max(0, Math.min(y, window.innerHeight - el.getBoundingClientRect().height - 8 - 4))}px`
   })
 
-  const itemName = gameData?.items[itemId]?.name ?? itemId
+  const itemName = gameData.items[itemId]?.name ?? itemId
 
   const activeBlock = blocks.find(b => b.id === activeBlockId)
   // A product shortfall cannot be fed by a connection (products never receive supply).
   const connectable = activeBlock ? !hasProduct(activeBlock, itemId) : false
   // Raw resources have no recipe, so a new block could never make them.
-  const makeable = connectable && !!gameData && isMadeByAnyRecipe(gameData, itemId)
+  const makeable = connectable && isMadeByAnyRecipe(gameData, itemId)
   const requests = connectable ? requestCandidates(blocks, activeBlockId, itemId) : []
   const takes = connectable ? takeCandidates(blocks, activeBlockId, itemId, results, flows) : []
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { importOffItems } from '../../data/sourceRules'
 import { useBlockStore, selectActiveBlock, makeRecipeNode } from '../../store/blockStore'
 import { useSolverStore, selectBlockResult, selectFlows, selectServed } from '../../store/solverStore'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
+import { useGameData } from '../../store/gameDataStore'
 import { useUiStore } from '../../store/uiStore'
 import { fmtRate, fmtItemRate, fmtItemRateText, inputRateUnit } from './ItemTile'
 import { isEnergyItem } from '../../data/electricity'
@@ -141,7 +141,7 @@ const PANE_RESPONSIVE = 'shrink-0 basis-[85%] snap-start md:basis-auto'
 export function FactorySummary() {
   const activeBlock = useBlockStore(selectActiveBlock)
   const solverResult = useSolverStore(selectBlockResult(activeBlock?.id))
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const rateUnit = useUiStore(s => s.rateUnit)
   const collapsed = useUiStore(s => s.summaryCollapsed)
   const setCollapsed = useUiStore(s => s.setSummaryCollapsed)
@@ -151,7 +151,7 @@ export function FactorySummary() {
   const moveProductBy = useBlockStore(s => s.moveProductBy)
   const updateProductExtra = useBlockStore(s => s.updateProductExtra)
   const [showProductPicker, setShowProductPicker] = useState(false)
-  useAddGoalShortcut(() => setShowProductPicker(true), gameData != null && activeBlock !== undefined)
+  useAddGoalShortcut(() => setShowProductPicker(true), activeBlock !== undefined)
 
   // The handle tab is one element in both states, so it keeps its focus across a toggle.
   const toggle = (next: boolean) => {
@@ -379,7 +379,7 @@ export function FactorySummary() {
 
   /** Add a block that makes the item and request it; the picker then adds its recipe to that block. */
   function makeInNewBlock(itemId: string) {
-    if (addBlockForItem(itemId, gameData?.items[itemId]?.name ?? itemId)) setProducerPickerItemId(itemId)
+    if (addBlockForItem(itemId, gameData.items[itemId]?.name ?? itemId)) setProducerPickerItemId(itemId)
   }
 
   function handleAddProduct(itemId: string, rate: number | undefined) {
@@ -393,10 +393,6 @@ export function FactorySummary() {
     else removeProduct(pendingChange.productId)
     setPendingChange(null)
   }
-
-  // The plan may not belong to the selected data set until its data has loaded,
-  // so nothing here can be edited before then.
-  if (!gameData) return null
 
   return (
     <div className="bg-gray-900 shrink-0">
@@ -658,7 +654,7 @@ export function FactorySummary() {
         />
       )}
 
-      {servedPopover && gameData && (
+      {servedPopover && (
         <ServedOrderPopover
           key={`${servedPopover.blockId}-${servedPopover.itemId}`}
           itemId={servedPopover.itemId}

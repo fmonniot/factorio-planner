@@ -4,6 +4,7 @@ import { dataSetName } from '../store/dataSets'
 import { selectAppState, useBlockStore } from '../store/blockStore'
 import { selectGameData, useGameDataStore } from '../store/gameDataStore'
 import { makeDataSetStamp } from '../store/persistence'
+import { usePlansStore } from '../store/plansStore'
 import { useSolverStore } from '../store/solverStore'
 import { useUiStore } from '../store/uiStore'
 import { badgeFor, type ConnectionState } from './connection'
@@ -47,11 +48,14 @@ export function setViewerAutoSend(value: boolean): void {
 
 /**
  * Builds the snapshot of the latest solve and hands its id and bytes to the connection. Returns
- * early (and builds nothing) while the connection is off, while a solve is pending, or without
- * game data.
+ * early (and builds nothing) while the connection is off, while no plan is open (the library) or one
+ * is being opened, while a solve is pending, or without game data.
  */
 export async function publishLatestPlan(isCurrent: () => boolean): Promise<void> {
   if (viewer.getState().phase === 'off') return
+  // The library (no plan open) and a plan being opened have nothing to show: the block store is a stale cache there.
+  const { activePlanId, opening } = usePlansStore.getState()
+  if (activePlanId === null || opening !== null) return
   const gameData = selectGameData(useGameDataStore.getState())
   const gameDataStatus = useGameDataStore.getState().status
   const solver = useSolverStore.getState()

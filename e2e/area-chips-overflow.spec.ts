@@ -14,7 +14,6 @@ const group = (page: Page, name: string) => page.locator('main table tbody tr').
 
 test('the +N opens a popup listing the hidden items, on hover and on focus', async ({ page }) => {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
 
   const chips = group(page, 'Assembly').getByTestId('area-chips-in')
   await expect(chips.locator('[data-direction="receives"]').first()).toBeVisible({ timeout: 10000 })

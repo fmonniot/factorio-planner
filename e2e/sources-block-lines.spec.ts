@@ -45,7 +45,6 @@ async function setup(page: Page, testInfo: TestInfo, tweak?: Parameters<typeof b
   const file = testInfo.outputPath('plan.json')
   fs.writeFileSync(file, JSON.stringify(buildPlan(tweak)))
   await loadPlanFixture(page, file)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(page.getByRole('region', { name: 'Ingredients', exact: true })).toBeVisible({ timeout: 10000 })
 }
 

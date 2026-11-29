@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
+import { useGameData } from '../../store/gameDataStore'
 import { IconButton } from '../IconButton'
 import { GraphIcon } from '../icons'
 import { BlockGraphModal } from '../lazyModals'
@@ -9,10 +9,8 @@ import { BlockGraphModal } from '../lazyModals'
 // ---------------------------------------------------------------------------
 
 export function BlockGraphButton() {
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   const [open, setOpen] = useState(false)
-
-  if (!gameData) return null
 
   return (
     <>

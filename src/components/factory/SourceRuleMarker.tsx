@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Block, GameData } from '../../data/types'
 import { useBlockStore, selectActiveBlock } from '../../store/blockStore'
-import { useGameDataStore, selectGameData } from '../../store/gameDataStore'
+import { useGameData } from '../../store/gameDataStore'
 import { ruleNamesLabel } from './itemSourcing'
 import { rulePartsOf } from './sourceRules'
 import { sourcesReading } from './sourcesModel'
@@ -91,7 +91,7 @@ export function ItemSourceRuleMarker({ itemId, gameData, areaId }: { itemId: str
  * it reads the game data from its store.
  */
 export function SummarySourceRuleMarker({ itemId }: { itemId: string }) {
-  const gameData = useGameDataStore(selectGameData)
+  const gameData = useGameData()
   return <ItemSourceRuleMarker itemId={itemId} gameData={gameData} />
 }
 

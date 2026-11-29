@@ -1,13 +1,12 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { uploadGameData } from './support/uploads'
 
 const GAME_DATA_PATH = path.resolve('public/data/nullius/game-data.json')
 
 async function loadGameData(page: import('@playwright/test').Page) {
-  const fileInput = page.locator('input[type="file"]')
-  await fileInput.setInputFiles(GAME_DATA_PATH)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
-  // The A and R shortcuts bind only once the plan has its data and an active block, which lands a beat after the prompt goes away.
+  await uploadGameData(page, GAME_DATA_PATH)
+  // The A and R shortcuts bind only once the plan has its data and an active block, which lands a beat after the plan opens.
   await expect(page.getByRole('button', { name: 'Add recipe' })).toBeVisible()
 }
 

@@ -21,10 +21,13 @@ behind each feature so you can find it.
    game data store. Then `openStartPlan()` opens the plan the last tab had open (the stored
    `lastPlanId`), else the most recently changed one (the first listed on a tie), which loads that
    plan's game data set (see [Game data set](#game-data-set)). A first visit has no plan, so nothing opens
-   and the table shows "Load game data to begin". While a plan opens, `FactoryShell` shows its opening
-   screen (`plansStore.opening`, `OpeningScreen`) in place of the summary and the table, and the top bar
-   hides the block tabs and the Add block, factory overview, horizon, tech tree and undo tools, so no
-   edit can land in the wrong plan; the first paint of a returning visit is that screen.
+   and `FactoryShell` shows the [plan library](#plan-library), empty. `FactoryShell` shows one of three
+   views (`useAppView`, `factory/useAppView.ts`), derived from the stores: the **opening screen**
+   (`plansStore.opening`, `OpeningScreen`) while a plan opens or cannot; the **editor** (the summary and
+   the table) when a plan is open and its game data is loaded; the **plan library** otherwise. The top
+   bar shows the block tabs and the Add block, factory overview, horizon, tech tree and undo tools in
+   the editor only, so no edit can land in the wrong plan and nothing that needs game data mounts
+   without it; the first paint of a returning visit is the opening screen.
 3. Wires the solver (`wireSolver`, `src/store/solverStore.ts`): any change to the
    block store or the game data schedules a re-solve after a 150 ms debounce; only
    blocks whose plan, supply or game data changed are solved again, the others keep
@@ -66,10 +69,10 @@ The side panel appears to the right of the table only while a row is selected. T
 ## TopBar
 
 `TopBar.tsx` (`factory/`) is one row, 44px high. On the left are the block list button and the block tabs (a scrolling strip; see [Block tabs](#block-tabs)). On the right
-are, in order, the icon-only tool buttons (**Add block**, a 32px `+` with the same gray-300 icon, tooltip and spacing as the others, disabled until game data is loaded; the [factory overview](#block-graph) (the block graph, the matrix, the power view and the areas, all in one modal), the [horizon](#research-horizon)
+are, in order, the icon-only tool buttons (**Add block**, a 32px `+` with the same gray-300 icon, tooltip and spacing as the others; the [factory overview](#block-graph) (the block graph, the matrix, the power view and the areas, all in one modal), the [horizon](#research-horizon)
 flag and the [tech tree](#technology-tree), the last two side by side as both are about research; then **Undo** and **Redo**, see [Undo and redo](#undo-and-redo)), a divider
 (shown only
-when game data is loaded, like the tools) and the [workspace menu](#workspace-menu), which also carries the
+in the editor, like the tools) and the [workspace menu](#workspace-menu), which also carries the
 [in-game viewer](#in-game-viewer) connection. The root
 carries `data-testid="top-bar"`. From `md` (768px) the workspace button has no fill and no border, is 32px high like the tool buttons and a fixed 132px wide (its text lines, including Loading… and Error loading data, truncate with an ellipsis rather than wrap), with an instant tooltip that starts with the plan name, with the tool buttons' fill on hover and focus. Below `md` the gaps are tighter and it stays the compact button (36px high, filled and bordered, 64px wide) that shows only its icon and status dot (its accessible name still carries the plan name); the block tabs strip scrolls.
 
@@ -112,20 +115,22 @@ Switching the active block has the effects of a tab click: the summary's open de
 
 The plans (a "plan" is everything for one game data set: the block tabs, their contents and the
 horizon) are the first section of the [workspace menu](#workspace-menu); `usePlanSection`
-(`PlanMenu.tsx`) renders it and owns its dialogs. The section is present whenever the list has a plan
-and holds:
+(`PlanMenu.tsx`) renders it and `usePlanDialogs` (`PlanDialogs.tsx`) owns its dialogs. The section is
+present whenever the list has a plan and holds:
 
 - a "Plans" heading and a group of one radio item per plan of the whole list, whatever its game
-  data set, the open one checked (while a plan opens, the plan being opened is checked). Each item's
+  data set, the open one checked (while a plan opens, the plan being opened is checked; in the library nothing is checked). Each item's
   accessible name is the plan's name and its description is a badge at its right
   (`data-testid="plan-data-set"`, `dataSetBadge`): Nullius, Seablock, the uploaded file name (with the
   fingerprint in brackets when two listed uploads share a name) or "Unknown game". Picking one opens
   it (`openPlan`), which loads its data set first when that is not the loaded one; items are never
   disabled; a refused pick (the plan was deleted elsewhere) opens the "Plan action failed" dialog;
-- a row of four action tiles, **New**, **Rename**, **Duplicate** and **Delete** (accessible
+- while a plan is shown (open or opening), an **All plans** item (accessible name `All plans`) that opens the
+  [plan library](#plan-library) (`openLibrary`: it saves the open plan first and leaves `lastPlanId` alone), and a row of four action tiles,
+  **New**, **Rename**, **Duplicate** and **Delete** (accessible
   names `New plan`, `Rename plan`, `Duplicate plan`, `Delete plan`). **New** is always enabled and
-  opens the New plan dialog; the other three act on the open plan and are disabled until a plan is
-  open with its game data loaded (not while one opens).
+  opens the New plan dialog; the other three act on the shown plan and are disabled while one opens. In
+  the library none of these is offered: the page has New plan and its rows carry the rest.
 
 Plan state lives in `plansStore.ts` (plan list, the open plan, the loaded data set and `opening`) and
 the actions in `persistence.ts`.
@@ -138,8 +143,7 @@ the actions in `persistence.ts`.
   created and the file loaded again, so a re-upload replaces the stored content. The dialog closes
   once the plan opens, fails to load (its opening screen says why) or is superseded. Every choice is disabled while the data loads. **Cancel** (or Escape) closes the dialog at once; the plan still opens, but the late result does not close whatever dialog is open by then.
 - **Default names.** A new plan is named "Plan N" (N is the count of all plans plus one, increased
-  until the name is unused; the data set does not matter, since the list is flat). A first visit
-  starts with "Plan 1". No name is asked for. Names need not be unique. New plans go to the end of
+  until the name is unused; the data set does not matter, since the list is flat). No name is asked for. Names need not be unique. New plans go to the end of
   the stored list.
 - **Rename** opens a dialog with a "Plan name" field, pre-filled and selected; Enter or
   **Rename** saves, Escape or **Cancel** closes it, and **Rename** is disabled while the trimmed
@@ -151,19 +155,43 @@ the actions in `persistence.ts`.
   solver results and undo history are keyed by block id), with connections and the active block
   pointing into the copy.
 - **Delete** asks "Delete plan "<name>"?" (the block count, that it cannot be undone and to
-  export first; plus "An empty plan replaces it." when the list has one plan) with **Cancel** and
-  **Delete plan**. Deleting the open plan opens the next plan in list order (else the previous one),
-  which may belong to another game data set and then loads behind its loading screen; deleting the only
-  plan leaves an empty "Plan 1" of the same data set. Deleting the last plan that uses an upload
+  export first; plus "You will be back at the plan library." when it is the only plan and it is open) with **Cancel** and
+  **Delete plan**. Deleting the open plan opens the next plan in list order (else the previous one, else the library),
+  which may belong to another game data set and then loads behind its loading screen. Deleting the last plan that uses an upload
   removes the upload (see [Game data set](#game-data-set)).
+- **Rename and Delete dialogs are pinned to the plan they were opened for.** If that plan leaves
+  the list while the dialog is open (another tab deleted it), the dialog closes; it never follows
+  another plan.
 - Creating, duplicating and switching save the current plan first, so nothing is lost, and
   clear the undo history. Each plan records when its content last changed. On a visit the plan
   the last tab opened is restored, else the most recently edited one. See
   [Game data set](#game-data-set) for storage.
 - **Several tabs.** Plans created, renamed or deleted in another tab show up in the list without
   a reload; each tab keeps its own open plan, unless another tab deleted it, in which case the
-  tab opens the neighbouring plan of the whole list (loading its data set when it differs; a fresh "Plan 1"
-  of the open data set when no plan is left). Editing the same plan in two tabs is last write wins.
+  tab opens the neighbouring plan of the whole list (loading its data set when it differs; the library
+  when no plan is left). A tab in the library lists a plan another tab adds and opens nothing. Editing the same plan in two tabs is last write wins.
+
+### Plan library
+
+`PlanLibrary.tsx` (`factory/`, `data-testid="plan-library"`) is the screen while no plan is open. It
+lists every plan of the whole list, in list order, and works on the stored plans: it never needs game
+data, and nothing in it reads or writes the open plan's block store. The header has **New plan**
+(the New plan dialog) and **Import plan…** (the file picker of the [import](#export-and-import-plan);
+because no plan is open yet, the file is not checked until the player says which game it is for).
+An empty list shows only a sentence ("A plan is one factory for one game: ...") and the two buttons.
+
+Each row (`data-testid="plan-row"`) shows an **Open** button carrying the plan's name (accessible name
+`Open <name>`), a badge with the plan's game (`plan-row-data-set`, `dataSetBadge`, with the bundled
+set's mod version beside it once known), the last edit (`plan-row-edited`, "Edited 5 min ago", the date
+after a week; `formatLastEdited`) and four icon buttons, **Rename**, **Duplicate**, **Export** and
+**Delete** (accessible names `Rename <name>` and so on). Rename and Delete use the dialogs of the Plans
+section. Duplicate copies the stored plan right after it and stays in the library. Export downloads the
+stored plan; its stamp carries the Factorio version when the plan's data set is loaded or the bundled
+set's `info.json` tells it. A refused action opens the "Plan action failed" dialog.
+
+Entering the library never writes `lastPlanId`, so a reload reopens the last plan. The autosave and the
+in-game viewer are silent there and the undo shortcuts are ignored: the block store holds the plan
+that was left only as a cache.
 
 ### Block tabs
 
@@ -223,12 +251,12 @@ reorder surface. The add-block button is not part of the strip: see [TopBar](#to
   are not. Like add, rename and delete, it is not undoable.
   Delete is disabled when only one block remains; deleting the active block
   activates the first remaining one.
-- All of the above, including dragging, the block list and **Add block**, are disabled unless game data is loaded (not while it is empty,
-  loading or failed to load).
+- All of the above, including dragging, the block list and **Add block**, exist only in the editor (a plan open with its game data
+  loaded); the library and the opening screens show no tabs.
 
 ### Block graph
 
-`BlockGraphModal.tsx` (the **Factory overview** modal: the header, the view switch and the Graph view), with `BlockGraphDetail.tsx` (the detail strip), `GraphConnectionChip.tsx` (the chip of one connection, in the strip) and `graphConnection.ts` (the status, title and served rank of one connection, and `edgeSummaryTitle`, the tooltip of a summary chip or a matrix cell), for the second view `BlockMatrix.tsx` with its pure cell model `matrixCells.ts`, for the Power view (last in the switch) `BlockPower.tsx` with its pure model `powerOverview.ts`, and for the Areas view (third in the switch) `PlanAreas.tsx` (see [Plan areas](#plan-areas)). `ViewToolbar.tsx` is the row under the header that holds a view's own controls (the Graph view's legend, the Areas view's block picker and filters). `EdgeChips` (in `BlockGraphDetail.tsx`) draws the chips of one pair for the strip and for the matrix's panel. The **Factory overview** icon button (a three-node graph glyph; hidden until game data is loaded) opens a
+`BlockGraphModal.tsx` (the **Factory overview** modal: the header, the view switch and the Graph view), with `BlockGraphDetail.tsx` (the detail strip), `GraphConnectionChip.tsx` (the chip of one connection, in the strip) and `graphConnection.ts` (the status, title and served rank of one connection, and `edgeSummaryTitle`, the tooltip of a summary chip or a matrix cell), for the second view `BlockMatrix.tsx` with its pure cell model `matrixCells.ts`, for the Power view (last in the switch) `BlockPower.tsx` with its pure model `powerOverview.ts`, and for the Areas view (third in the switch) `PlanAreas.tsx` (see [Plan areas](#plan-areas)). `ViewToolbar.tsx` is the row under the header that holds a view's own controls (the Graph view's legend, the Areas view's block picker and filters). `EdgeChips` (in `BlockGraphDetail.tsx`) draws the chips of one pair for the strip and for the matrix's panel. The **Factory overview** icon button (a three-node graph glyph; shown in the editor only) opens a
 near-full-screen modal titled "Factory overview" that shows every block and the connections between them, as a graph, as a matrix, as areas or as a power overview (see **View switch**). The graph is always **scaled to fit** the modal's viewport (never above 100%): there is no pan, no zoom and no scrolling, so every block and every edge is on screen at once. The viewport is measured with a `ResizeObserver` and `fitScale` (`src/utils/blockGraphLayout.ts`); at the 15 blocks of a big plan the scale is about 0.5, so block names are small and the detail strip carries the readable text. The nodes and edges sit in a scaled layer; the edges' summary chips sit in an unscaled overlay above it (`block-graph-overlay`), so they stay readable at any fit. The graph only shows and edits connections: a block has no handle to start one (a connection is made from the consuming block's Ingredients slot, see the [connection menu](#connection-menu)).
 
 - **Layout** (`src/utils/blockGraphLayout.ts`, pure and deterministic, ties by plan order, recomputed on every change and never saved). The layout is a layered drawing:
@@ -554,25 +582,22 @@ being opened, else the open one) and a sub-line, and a chevron:
 
 | State | Top line | Sub-line | Accessible name |
 |---|---|---|---|
-| No plan yet (first visit) | Choose game data | none | `Choose game data` |
+| Library (no plan open) | All plans | none | `All plans` |
 | Plan opening, its game data loading | plan name | Loading… | `Plan: <name>, loading` |
 | Plan failed to load | plan name | Error loading data (red; the tooltip carries the error message) | `Plan: <name>, error loading data` |
 | Plan's upload is not stored | plan name | File needed (red) | `Plan: <name>, game data file needed` |
 | Plan has no game | plan name | Choose its game (red) | `Plan: <name>, choose its game` |
 | Open | plan name | the plan's data set: Nullius, Seablock or the uploaded file name | `Plan: <name>` |
 
-With no plan, a game data store that is loading or failed still gives `Choose game data, loading` and
-`Choose game data, error loading data`.
-
 While the in-game viewer connection is on, a status dot (`viewer-dot`) sits on the trigger's top-right corner and `. In-game viewer: <badge label>` is appended to the accessible name (for example `Plan: Main. In-game viewer: Connected`); both are absent while the connection is off.
 
 It opens a panel named "Plan and game data", in order:
 
-- the [Plans](#plans) section (heading, plan radio items, action tiles), when the list has a plan, and a
+- the [Plans](#plans) section (heading, plan radio items, and while a plan is shown the All plans item and the action tiles), when the list has a plan, and a
   separator after it;
 - the **In-game viewer** submenu item (see [In-game viewer](#in-game-viewer)) and a separator;
-- only once the open plan's game data is loaded: the **Default machines** submenu item (see below) and another separator;
-- **Export plan** (disabled while a plan opens) and **Import plan…** (see [Export and import plan](#export-and-import-plan)).
+- only in the editor (a plan open with its game data loaded): the **Default machines** submenu item (see below) and another separator;
+- **Export plan** (enabled in the editor only: it exports the open plan, the library's rows export their own) and **Import plan…** (enabled except while a plan opens; see [Export and import plan](#export-and-import-plan)).
 
 The trigger, panel, keyboard handling and focus rules are the shared `MenuButton` component
 (`MenuButton.tsx`), which takes optional `triggerClassName`, `caret`, `panelClassName` and
@@ -653,7 +678,9 @@ which import drops.
 `dataSet` (`PlanDataSetStamp`) records the data set the plan was exported from: `id` is the loaded source
 id without trailing slashes (`nullius`, `kompetenz-seablock`, or `custom:<filename>#<8-hex mod set
 fingerprint>` for an upload), `name` the bundled label ("Nullius", "Seablock") or the uploaded file name
-without the fingerprint, and `factorioVersion` the loaded data's Factorio version. Import compares the
+without the fingerprint, and `factorioVersion` the loaded data's Factorio version (for an export from a
+[library](#plan-library) row of a data set that is not loaded: the bundled set's `info.json` version when known, else
+omitted). Import compares the
 stamp's `id` with the loaded data set (`isSameDataSet`, `src/store/sourceId.ts`): bundled ids must be
 equal; two uploads match when their fingerprints are equal, whatever the file name; a bundled id never
 matches an upload, so a bundled data set and an upload of the same files count as different. Only the
@@ -661,9 +688,12 @@ id is compared: the fingerprint covers mod names and versions, while `factorioVe
 but never compared, so two data sets with equal mods count as the same. A file without a stamp (or with a
 malformed one) skips the mismatch check, and its unknown-ids paragraph ends with "The plan may have been made for another data set."
 
-The **Import plan…** item (`usePlanImport` in `WorkspaceMenu.tsx`) loads such a file back **as a new plan**; the
-current plan is kept. It is disabled until the open plan's game data has loaded (and while a plan opens), because the imported plan
-belongs to the loaded data set. Importing has two phases. First `checkPlanImport` (`src/store/persistence.ts`) parses and
+The **Import plan…** item of the menu and the library's button (`usePlanImport`, `usePlanImport.tsx`) load such a file
+back **as a new plan**; the current plan is kept. They are disabled only while a plan opens. With a plan open, the file is
+checked against the loaded data set. From the library no data set is loaded for the file yet, so after the file is picked
+a dialog asks "Which game is the plan for?" (`DataSetChoice`, **Cancel**), loads that data set
+(`loadDataSetForImport`) and then runs the check below; a pick that differs from the file's stamp gets the
+`import-data-set-mismatch` warning like any mismatch. A later phase replaces the question with the stamp's own game. Importing has two phases. First `checkPlanImport` (`src/store/persistence.ts`) parses and
 validates the file without touching the store: malformed JSON, a schema failure, a plan with no blocks
 ("The plan contains no blocks.") or a duplicated block, sub-plan or node id (ids must be unique per
 block; e.g. `Duplicate block id "b1".`) opens an error dialog; an `activeBlockId` that matches no block
@@ -690,7 +720,7 @@ refuses with "The loaded game data changed; pick the file again." if another dat
 shown) by then, and with "Load game data first." while none is. Otherwise it saves the current plan,
 adds a plan named after the file without its last extension (`block-connection.json` becomes
 "block-connection", trimmed, cut to 60 characters; an empty result falls back to "Plan N"), makes it
-active, gives all its ids fresh values (as in Duplicate, so importing the same file twice shares nothing)
+active (from the library the body is stored first, then the plan is listed and opened), gives all its ids fresh values (as in Duplicate, so importing the same file twice shares nothing)
 and clears the undo history; autosave persists it. The file input is created on each click, attached
 (hidden) to the page only while the pick is in flight, and removed on selection or cancel.
 
@@ -726,12 +756,15 @@ plan that is already open does nothing (the undo history stays). The screens (`O
 - **Unknown game** (a plan with no data set: an oldest-layout plan with no stored choice, or one rebuilt from an
   unreadable list): "Which game is this plan for?" and `DataSetChoice`; the pick is stamped on the plan and opens it.
 
-**First visit.** With no plan, nothing loads and the table lists the same `DataSetChoice` (`DataSetPicker`, headed
-"Load game data to begin"). Picking a game there creates "Plan 1" for it and opens it; **Upload game data…** stores
-the file and creates a plan for it. A phase of the plans-first work later replaces this screen with the plan library.
+**First visit.** With no plan, nothing loads and the app shows the [plan library](#plan-library); a game is picked
+in its New plan dialog.
 
-**`DataSetChoice`** (`DataSetChoice.tsx`) is the list of games shared by the New plan dialog, the first-visit
-screen and the unknown-game screen: one full-width button per bundled data set (`aria-label` is its label, with the
+The opening screens that can be left without opening the plan (a failed load, a missing upload, an unknown game)
+carry an **All plans** button (`openLibrary`) beside their other actions, so a plan that cannot open never traps the
+player; the loading screen has none.
+
+**`DataSetChoice`** (`DataSetChoice.tsx`) is the list of games shared by the New plan dialog, the unknown-game screen
+and the library's import question: one full-width button per bundled data set (`aria-label` is its label, with the
 version of the mod the data set is named after and a line "Factorio <version> · N mods · N recipes", read from its
 `info.json` through `useDataSetInfos`; mods are the `modSet` entries other than `base`, `elevated-rails`, `quality`
 and `space-age`, recipes the non-hidden ones; one whose info cannot be read is listed without), one per stored
@@ -749,9 +782,8 @@ and is validated first: an invalid file is not stored. Uploading a file whose na
 already stored replaces its content for every plan that uses it; a different mod set or file name makes a new upload
 next to the others. An upload is deleted with the last plan that uses it, after the stored plan list is read again
 inside the database request that deletes it (so a plan another tab just added keeps it); a list that is missing or
-unreadable, and a memory-only plan of this tab, count as use. Deleting the last plan that uses an upload, while
-other plans remain, removes it; deleting the only plan overall leaves a fresh "Plan 1" of the same data set, which
-keeps it.
+unreadable, and a memory-only plan of this tab, count as use. Deleting the last plan that uses an upload removes
+it, also when it was the only plan overall (the library then opens).
 
 Legacy data-set id. A plan stamped `kompetenz-seablock/` (older versions) is normalised to `kompetenz-seablock` when it opens.
 
@@ -916,7 +948,7 @@ The popover closes on Escape or a click outside.
 
 `ProductionTable.tsx` renders the active block's recipe tree, and the [side panel](#side-panel) beside it.
 
-- Without game data: "Load game data to begin", with the bundled data sets and their versions listed to pick from (see [Game data set](#game-data-set)).
+- The table (and the summary) mount only with a plan open and its game data loaded (see [Startup](#startup)); there is no "no game data" state in them.
 - With no nodes: "No recipes yet" (the toolbar's `+ Recipe` button is the way to add one). When the [filter](#table-toolbar) matches nothing, the table gives way to `No rows match "<query>"` and a **Show all rows** button.
 - Otherwise: the [table toolbar](#table-toolbar) above a table with a sticky header, then rows. The table is 900px wide at the 1280px reference width and the panel 380px; with no row selected the table takes the full width. The table is at least 730px wide (the sum of the column minimums); when its wrapper is narrower, the wrapper scrolls horizontally while the sticky header stays at its top. Above 730px the free width is shared by the Recipe, Byproducts and Ingredients columns in the proportions 3 : 2 : 4 (Products is fixed), on top of their minimums (see [Columns](#columns)). Below 768px the table has no Machine and Beacons columns and is at least 554px wide (see [Narrow screens](#narrow-screens)).
 

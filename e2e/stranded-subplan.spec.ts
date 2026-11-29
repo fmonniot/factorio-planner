@@ -15,7 +15,6 @@ const row = (page: Page, id: string) => page.locator(`main tr[data-node-id="${id
 
 test('a sub-factory shown under an area belongs to that area', async ({ page }) => {
   await loadPlanFixture(page, FIXTURE)
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(row(page, ROOT_ELEC)).toBeVisible({ timeout: 10000 })
 
   // The recipe counts as built in two areas (Top level and the one the sub-factory belongs to).
@@ -29,7 +28,6 @@ interface PlanTree { id: string; name: string; subPlans: PlanTree[] }
 
 test('dragging a sub-factory into an area stores it under that area', async ({ page }) => {
   await loadPlanFixture(page, path.resolve('e2e/fixtures/area-row-conveniences.json'))
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
   await expect(row(page, ROOT_ELEC)).toBeVisible({ timeout: 10000 })
 
   const storedUnder = async (name: string): Promise<string | undefined> => {

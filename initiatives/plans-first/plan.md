@@ -97,12 +97,15 @@ Each phase is one pull request, with its spec, README and e2e updates.
 
 ### Phase 4 — library and editor
 
-- [ ] Two views: the library when no plan is open, the editor when a plan and its data set are loaded. The editor's components drop their "no game data" branches; the empty-table `DataSetPicker` and "Load game data to begin" go.
-- [ ] Library as described above; first visit lands on it with no plan.
-- [ ] Deleting the last plan, or the open plan with no neighbour, opens the library. `activePlanId` (per tab) is `null` in the library, and the autosave writes nothing there.
-- [ ] **All plans** in the workspace menu.
-- [ ] The in-game viewer sends nothing while the library is shown.
-- [ ] Specs: ui.md (a new "Plan library" section; "Startup" and the empty-table text in the production table section), README.
+- [x] Two views: the library when no plan is open, the editor when a plan and its data set are loaded (`useAppView`, `FactoryShell`). The editor's components drop their "no game data" branches (`useGameData()` throws without data); the empty-table `DataSetPicker` and "Load game data to begin" are gone.
+- [x] Library as described above; first visit lands on it with no plan.
+  - Rows show the name, a badge with the game (and the bundled set's mod version when known) and the last edit; no block count, no icon. Row actions: open, rename, duplicate, export, delete; New plan and Import plan… in the header.
+  - Import plan… from the library asks "Which game is the plan for?" after the file is picked, loads that data set, then runs the existing check (a pick that differs from the stamp gets the existing mismatch warning). Phase 5 replaces this question with stamp routing.
+  - Rename and Delete dialogs are pinned to the plan they were opened for and close when it leaves the list (the backlog bug is fixed).
+- [x] Deleting the last plan, or the open plan with no neighbour, opens the library. `activePlanId` (per tab) is `null` in the library, and the autosave writes nothing there. A tab whose list another tab emptied lands there too; a reload in the library reopens the last plan (entering it never writes `lastPlanId`).
+- [x] **All plans** in the workspace menu (the trigger reads "All plans" in the library; the opening screens that can fail carry the button too).
+- [x] The in-game viewer sends nothing while the library is shown.
+- [x] Specs: ui.md (a new "Plan library" section; "Startup" and the empty-table text in the production table section), data-model.md, README.
 
 ### Phase 5 — import follows the stamp
 
