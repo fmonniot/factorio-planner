@@ -319,7 +319,7 @@ test.describe('In-game viewer in the workspace menu', () => {
     await dialog.getByLabel('Bridge address').fill('ws://127.0.0.1:1/')
     await dialog.getByRole('button', { name: 'Save' }).click()
     // The flyout may close once the pointer has left it (see setAddress), so the stored setting is read, not the flyout.
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('factorio-planner:ui'))).toContain('ws://127.0.0.1:1/')
+    await expect.poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem('factorio-planner:ui') ?? '{}') as { bridgeUrl?: string }).bridgeUrl)).toBe('ws://127.0.0.1:1/')
   })
 
   test('the flyout opens from the keyboard and Escape steps back to the entry', async ({ page }) => {
