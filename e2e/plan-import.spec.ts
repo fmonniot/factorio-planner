@@ -273,16 +273,28 @@ test.describe('Plan import from the library', () => {
   })
 
   test('Cancel while the game data loads imports nothing', async ({ page }) => {
+    // The response is held until the test has cancelled, so the load cannot finish first.
+    let release!: () => void
+    const gate = new Promise<void>(r => { release = r })
     await page.route('**/data/kompetenz-seablock/game-data.json', async route => {
-      await new Promise(r => setTimeout(r, 1500))
+      await gate
       await route.continue()
     })
-    await importFromLibrary(page, planFile(), { expectQuestion: true })
-    await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Seablock', exact: true }).click()
-    await expect(page.getByRole('status')).toContainText('Reading the game data')
-    await page.getByRole('button', { name: 'Cancel' }).click()
-    await expect(page.getByRole('status')).toBeHidden()
-    await page.waitForTimeout(2500)
+    try {
+      await importFromLibrary(page, planFile(), { expectQuestion: true })
+      await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Seablock', exact: true }).click()
+      await expect(page.getByRole('status')).toContainText('Reading the game data')
+      const response = page.waitForResponse('**/data/kompetenz-seablock/game-data.json')
+      await page.getByRole('button', { name: 'Cancel' }).click()
+      await expect(page.getByRole('status')).toBeHidden()
+      release()
+      await response
+    } finally {
+      release()
+    }
+    // Cancel only drops the result, so the fetch completes. Dropping the stale result is a negative: give the parse of
+    // the 4.8 MB bundle time to land before checking nothing was imported.
+    await page.waitForTimeout(500)
     await expect(libraryView(page)).toBeVisible()
     await expect(page.getByTestId('plan-row')).toHaveCount(0)
   })

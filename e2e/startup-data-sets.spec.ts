@@ -307,7 +307,10 @@ test.describe('startup and data sets', () => {
     await expect(opening(page).getByRole('alert')).toBeVisible({ timeout: 15000 })
     await expect(menuTrigger(page)).toHaveAccessibleName('Plan: Sea, error loading data')
     // The checked menu item still reads Seablock, and the old waits passed here; the positive wait must not.
-    await expect(expectPlanOpen(page, { timeout: 2000 })).rejects.toThrow()
-    await expect(expectDataset(page, 'Seablock', { timeout: 2000 })).rejects.toThrow()
+    // The state is already settled, so a short timeout is enough for the positive wait to fail.
+    await Promise.all([
+      expect(expectPlanOpen(page, { timeout: 500 })).rejects.toThrow(),
+      expect(expectDataset(page, 'Seablock', { timeout: 500 })).rejects.toThrow(),
+    ])
   })
 })
