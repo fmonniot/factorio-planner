@@ -558,7 +558,7 @@ bundled data sets, other ids, uploads:
    old `plan-index:*:corrupt` keys stay.
 
 An upload's old keys already carry its full source id, so its plans get `dataSet = custom:<file>#<fp>`
-directly; the IndexedDB entry is untouched. An unreadable plan list is quarantined and rebuilt from the
+directly, and the stored upload they name is re-keyed to match (see [Stored uploads](#stored-uploads)). An unreadable plan list is quarantined and rebuilt from the
 `plan:<id>` keys (`dataSet` `null`, "Plan N" by id).
 
 **Activation.** Loading a data set (`activateDataSet`) merges the stored list into memory, gives plans of
@@ -579,8 +579,8 @@ succeeds, and are not treated as deleted elsewhere. Plans of no data set in the 
 tab rebuilt) are taken by this tab's data set when it merges them, and stored with the next write. An
 unreadable list is recovered at startup; a tab that finds it unreadable when it writes keeps a
 `<listKey>:corrupt` copy and adds the plans found under their keys (no data set) before writing. When
-the stored list has no plan of this tab's upload, another tab replaced the upload (`removeCustomPlans`
-rewrites the list without it and removes its plan keys), and this tab then stops writing. Limitations: a
+the stored list has no plan of this tab's upload, another tab deleted the upload with its last plan (the list
+lost its plans and their keys went), and this tab then stops writing. Limitations: a
 plan deleted here while storage refuses the list write reappears at the next sync; work in a memory-only
 plan is lost if the tab closes before a write succeeds; two tabs migrating at once copy the same stable
 bodies (harmless) but may each adopt a loose key, leaving a duplicate plan; a plan whose migration copy
@@ -609,6 +609,24 @@ AppState
         ├── nodes: RecipeNode[]      (GameRecipeNode | SubPlanNode, in display order)
         └── subPlans: SubPlan[]      (recursive)
 ```
+
+### Stored uploads
+
+Uploaded game-data files live in IndexedDB, apart from the plans (`src/store/uploadStore.ts`): database
+`factorio-planner` version 2, object store `game-data`, one record per upload under its source id
+`custom:<filename>#<fingerprint>` (the id plans carry in `dataSet`), shaped by `StoredUploadSchema`:
+`{ json: string, filename: string, uploadedAt: ISO date }`. A record that does not parse reads as missing.
+
+- The id is computed from the whole validated file (`uploadSourceId`), so an invalid file is never stored.
+  Saving under an id that exists replaces the record: every plan using it sees the new content.
+- Version 1 held one upload at the key `custom` as `{ json, filename }`. The upgrade to version 2 re-keys it by
+  `customPlanSourceId(filename, modSet)`, so the plans already stamped with that id match without a change to the
+  plan list. An entry that cannot be read (corrupt, no `modSet`) is left at `custom` and no longer listed; the
+  upgrade still completes. The upgrade is one way, and is blocked while an older tab holds the database open
+  (the new tab says to close the other tabs).
+- `releaseUnusedUpload` (`persistence.ts`) deletes an upload when no plan uses it. The stored plan list is read
+  again inside the database request that issues the delete, so a plan stored by another tab meanwhile keeps the
+  upload; a missing or unreadable list and a memory-only plan of this tab count as use. `deletePlan` calls it.
 
 ### AppState
 

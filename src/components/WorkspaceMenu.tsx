@@ -1,11 +1,13 @@
 import { useRef, useState, useEffect, useId, useMemo, type ReactNode } from 'react'
 import { TipWrap } from './TipWrap'
-import { useGameDataStore, selectGameData } from '../store/gameDataStore'
+import { useGameDataStore, selectGameData, errorStatus } from '../store/gameDataStore'
 import { useUiStore } from '../store/uiStore'
 import { useBlockStore, selectAppState } from '../store/blockStore'
 import { usePlansStore, selectActivePlanEntry } from '../store/plansStore'
-import { customSourceId, customFilename, normalizeDatasetId, GAME_DATA_SOURCE_KEY } from '../store/sourceId'
-import { removeCustomPlans, checkPlanImport, importPlanAsNew, exportFileName, exportPlanJson, makeDataSetStamp, dataSetMismatchMessage } from '../store/persistence'
+import { customSourceId, customDisplayName, customFingerprint, isCustomSourceId, normalizeDatasetId, GAME_DATA_SOURCE_KEY } from '../store/sourceId'
+import { listUploadIds, loadUpload, saveUpload, uploadSourceId } from '../store/uploadStore'
+import { GameDataLoadError } from '../data/loader'
+import { storedLastDataSet, checkPlanImport, importPlanAsNew, exportFileName, exportPlanJson, makeDataSetStamp, dataSetMismatchMessage } from '../store/persistence'
 import type { AppState, GameData, PlanDataSetStamp } from '../data/types'
 import { SERVER_DATASETS, DATASET_LABELS, dataSetName, type ServerDatasetId } from '../store/dataSets'
 import { summarizeDataSet, dataSetInfoText } from '../store/dataSetInfo'
@@ -37,61 +39,17 @@ function readPersistedDatasetId(): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// IndexedDB helpers for custom uploaded game data
-// ---------------------------------------------------------------------------
-
-const IDB_NAME = 'factorio-planner'
-const IDB_STORE = 'game-data'
-const IDB_KEY = 'custom'
-
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(IDB_NAME, 1)
-    req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE)
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
-}
-
-async function saveCustomData(json: string, filename: string): Promise<void> {
-  const db = await openDb()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, 'readwrite')
-    tx.objectStore(IDB_STORE).put({ json, filename }, IDB_KEY)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-}
-
-async function loadCustomData(): Promise<{ json: string; filename: string } | null> {
-  const db = await openDb()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, 'readonly')
-    const req = tx.objectStore(IDB_STORE).get(IDB_KEY)
-    req.onsuccess = () => resolve(req.result ?? null)
-    req.onerror = () => reject(req.error)
-  })
-}
-
-async function clearCustomData(): Promise<void> {
-  const db = await openDb()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, 'readwrite')
-    tx.objectStore(IDB_STORE).delete(IDB_KEY)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-}
-
-// ---------------------------------------------------------------------------
 // Game data set state
 // ---------------------------------------------------------------------------
 
 interface GameDataSource {
-  /** '' (none yet), a server data set id, or `customSourceId(filename)`. */
+  /** '' (none yet), a bundled data set id, or the fingerprinted source id of a stored upload. */
   selectedValue: string
-  uploadedFilename: string | null
-  selectServerDataset: (id: ServerDatasetId) => Promise<void>
+  /** The ids of the stored uploads, as of the last `refreshUploads`. */
+  uploadIds: string[]
+  refreshUploads: () => void
+  selectServerDataset: (id: ServerDatasetId) => void
+  selectUpload: (sourceId: string) => Promise<void>
   fileInputRef: React.RefObject<HTMLInputElement | null>
   openUploadPicker: () => void
   handleUploadChange: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>
@@ -109,17 +67,23 @@ function reportError(what: string, err: unknown) {
  * whether or not the menu is open.
  */
 function useGameDataSource(): GameDataSource {
-  const importFile = useGameDataStore(s => s.importGameDataFile)
   const importJson = useGameDataStore(s => s.importGameData)
   const importUrl = useGameDataStore(s => s.importGameDataUrl)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Set once the user picks a data set, so a still-pending read of the stored
-  // upload does not override the pick.
+  // uploads does not override the pick.
   const userPickedRef = useRef(false)
+  // Bumped by every pick: a pick whose async work ends after a later one began is dropped.
+  const pickSeq = useRef(0)
 
   const [selectedValue, setSelectedValue] = useState<string>(() => {
     return readPersistedDatasetId() ?? ''
   })
+  const [uploadIds, setUploadIds] = useState<string[]>([])
+
+  function refreshUploads() {
+    listUploadIds().then(setUploadIds).catch(() => { /* keep the list shown */ })
+  }
 
   useEffect(() => {
     const persisted = readPersistedDatasetId()
@@ -131,14 +95,22 @@ function useGameDataSource(): GameDataSource {
       }
     }
     let cancelled = false
-    loadCustomData().then(entry => {
-      // Ignore the stored upload if the user already picked something meanwhile.
-      if (cancelled || userPickedRef.current || useGameDataStore.getState().status.type !== 'empty') return
-      if (entry) {
-        importJson(entry.json, customSourceId(entry.filename))
-        setSelectedValue(customSourceId(entry.filename))
+    // Ignore the stored upload if the user already picked something meanwhile.
+    const superseded = () => cancelled || userPickedRef.current || useGameDataStore.getState().status.type !== 'empty'
+    void (async () => {
+      try {
+        const ids = await listUploadIds()
+        if (superseded() || ids.length === 0) return
+        const id = ids.find(i => i === storedLastDataSet()) ?? ids[0]
+        const up = await loadUpload(id)
+        if (superseded() || !up) return
+        importJson(up.json, customSourceId(up.filename))
+        setSelectedValue(id)
+        setUploadIds(ids)
+      } catch {
+        // No readable stored upload: stay empty.
       }
-    }).catch(() => { /* no readable stored upload: stay empty */ })
+    })()
     return () => { cancelled = true }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -148,50 +120,77 @@ function useGameDataSource(): GameDataSource {
   useEffect(() => {
     if (!request) return
     useUiStore.getState().clearDataSetRequest()
-    void selectServerDataset(request.id)
+    selectServerDataset(request.id)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request])
 
-  async function selectServerDataset(id: ServerDatasetId) {
-    // A radio item fires on the current choice too; reloading would wipe the
-    // upload and custom plans. After an error, picking it again retries.
+  function selectServerDataset(id: ServerDatasetId) {
+    // A radio item fires on the current choice too; reloading would do nothing
+    // useful. After an error, picking it again retries.
     if (id === selectedValue && useGameDataStore.getState().status.type !== 'error') return
     const dataset = SERVER_DATASETS.find(d => d.id === id)
     if (!dataset) return
+    pickSeq.current++
     userPickedRef.current = true
-    try {
-      await clearCustomData()
-    } catch (err) {
-      reportError('Could not switch data set', err)
-      return
-    }
     setSelectedValue(id)
     localStorage.setItem(GAME_DATA_SOURCE_KEY, id)
-    removeCustomPlans()
-    importUrl(dataset.url, dataset.id)
+    void importUrl(dataset.url, dataset.id)
+  }
+
+  async function selectUpload(sourceId: string) {
+    if (sourceId === selectedValue && useGameDataStore.getState().status.type !== 'error') return
+    const seq = ++pickSeq.current
+    userPickedRef.current = true
+    let up: Awaited<ReturnType<typeof loadUpload>>
+    try {
+      up = await loadUpload(sourceId)
+    } catch (err) {
+      if (seq === pickSeq.current) reportError('Could not read the stored upload', err)
+      return
+    }
+    if (seq !== pickSeq.current) return
+    if (!up) {
+      reportError('Could not switch data set', new Error('that upload is no longer stored'))
+      refreshUploads()
+      return
+    }
+    localStorage.removeItem(GAME_DATA_SOURCE_KEY)
+    importJson(up.json, customSourceId(up.filename))
+    setSelectedValue(sourceId)
   }
 
   async function handleUploadChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
     e.target.value = ''
+    const seq = ++pickSeq.current
     userPickedRef.current = true
+    let json: string
+    let sourceId: string
     try {
-      const json = await file.text()
-      await saveCustomData(json, file.name)
+      json = await file.text()
+      sourceId = uploadSourceId(json, file.name)
+      await saveUpload(sourceId, json, file.name)
     } catch (err) {
-      reportError('Could not store the uploaded file', err)
+      if (seq !== pickSeq.current) return
+      if (err instanceof GameDataLoadError || err instanceof SyntaxError) useGameDataStore.setState({ status: errorStatus(err) })
+      else reportError('Could not store the uploaded file', err)
       return
     }
+    if (seq !== pickSeq.current) return
     localStorage.removeItem(GAME_DATA_SOURCE_KEY)
-    setSelectedValue(customSourceId(file.name))
-    importFile(file)
+    // The unfingerprinted id: the store appends the fingerprint itself.
+    importJson(json, customSourceId(file.name))
+    setSelectedValue(sourceId)
+    refreshUploads()
   }
 
   return {
     selectedValue,
-    uploadedFilename: customFilename(selectedValue),
+    uploadIds,
+    refreshUploads,
     selectServerDataset,
+    selectUpload,
     fileInputRef,
     openUploadPicker: () => fileInputRef.current?.click(),
     handleUploadChange,
@@ -371,21 +370,27 @@ function gameDataInfo(gd: GameData) {
 type DataSetSummary = ReturnType<typeof summarizeDataSet>
 
 /**
- * The menu's Game data group: the bundled data sets, the uploaded file and Upload file…. It lives only while the menu is
- * open, which is when the versions of the data sets that are not loaded are read.
+ * The menu's Game data group: the bundled data sets, the stored uploads and Upload file…. It lives only while the menu is
+ * open, which is when the versions of the data sets that are not loaded are read and the stored uploads are listed.
  */
-function GameDataGroup({ close, selectedValue, uploadedFilename, loadedInfo, selectServerDataset, openUploadPicker }: {
+function GameDataGroup({ close, selectedValue, uploadIds, refreshUploads, loadedInfo, selectServerDataset, selectUpload, openUploadPicker }: {
   close: (returnFocus: boolean) => void
   selectedValue: string
-  uploadedFilename: string | null
+  uploadIds: string[]
+  refreshUploads: () => void
   /** The loaded data set's own summary, which says more than a data set's info.json can once it is checked. */
   loadedInfo: DataSetSummary | null
-  selectServerDataset: (id: ServerDatasetId) => Promise<void>
+  selectServerDataset: (id: ServerDatasetId) => void
+  selectUpload: (sourceId: string) => Promise<void>
   openUploadPicker: () => void
 }) {
   const infos = useDataSetInfos()
   const idPrefix = useId()
   const uploadInfoId = `${idPrefix}-upload-info`
+  useEffect(() => { refreshUploads() }, [])  // eslint-disable-line react-hooks/exhaustive-deps
+  const shownUploads = isCustomSourceId(selectedValue) && !uploadIds.includes(selectedValue) ? [...uploadIds, selectedValue] : uploadIds
+  const nameCounts = new Map<string, number>()
+  for (const id of shownUploads) nameCounts.set(customDisplayName(id) ?? '', (nameCounts.get(customDisplayName(id) ?? '') ?? 0) + 1)
   return (
     <div role="group" aria-label="Game data" className="flex flex-col">
       <div aria-hidden className="text-[11px] uppercase tracking-wide text-gray-400 px-3 pt-1 pb-1">Game data</div>
@@ -423,31 +428,38 @@ function GameDataGroup({ close, selectedValue, uploadedFilename, loadedInfo, sel
           </button>
         )
       })}
-      {uploadedFilename && (
-        <button
-          type="button"
-          role="menuitemradio"
-          aria-checked={true}
-          aria-label={uploadedFilename}
-          aria-describedby={loadedInfo ? uploadInfoId : undefined}
-          data-tip={uploadedFilename}
-          tabIndex={-1}
-          className={ITEM_CLASS}
-          onClick={() => close(true)}
-        >
-          <span className="flex flex-col items-start min-w-0">
-            <span className="flex items-center gap-1">
-              <span aria-hidden className="w-3 inline-block">✓</span>
-              <span className="truncate max-w-64">{uploadedFilename}</span>
-            </span>
-            {loadedInfo && (
-              <span id={uploadInfoId} className="block text-[11px] text-gray-400 pl-4" data-tip={loadedInfo.mods.join('\n')}>
-                {dataSetInfoText(loadedInfo)}
+      {shownUploads.map(id => {
+        const checked = id === selectedValue
+        const name = customDisplayName(id) ?? id
+        const fingerprint = customFingerprint(id)
+        const label = (nameCounts.get(name) ?? 0) > 1 && fingerprint ? `${name} (${fingerprint})` : name
+        return (
+          <button
+            key={id}
+            type="button"
+            role="menuitemradio"
+            aria-checked={checked}
+            aria-label={label}
+            aria-describedby={checked && loadedInfo ? uploadInfoId : undefined}
+            data-tip={label}
+            tabIndex={-1}
+            className={ITEM_CLASS}
+            onClick={() => { void selectUpload(id); close(true) }}
+          >
+            <span className="flex flex-col items-start min-w-0">
+              <span className="flex items-center gap-1">
+                <span aria-hidden className="w-3 inline-block">{checked ? '✓' : ''}</span>
+                <span className="truncate max-w-64">{label}</span>
               </span>
-            )}
-          </span>
-        </button>
-      )}
+              {checked && loadedInfo && (
+                <span id={uploadInfoId} className="block text-[11px] text-gray-400 pl-4" data-tip={loadedInfo.mods.join('\n')}>
+                  {dataSetInfoText(loadedInfo)}
+                </span>
+              )}
+            </span>
+          </button>
+        )
+      })}
       <button
         type="button"
         role="menuitem"
@@ -471,7 +483,7 @@ function GameDataGroup({ close, selectedValue, uploadedFilename, loadedInfo, sel
 export function WorkspaceMenu() {
   const status = useGameDataStore(s => s.status)
   const {
-    selectedValue, uploadedFilename, selectServerDataset, fileInputRef, openUploadPicker, handleUploadChange,
+    selectedValue, uploadIds, refreshUploads, selectServerDataset, selectUpload, fileInputRef, openUploadPicker, handleUploadChange,
   } = useGameDataSource()
   const { startImport, dialog } = usePlanImport()
   const [troubleshooting, setTroubleshooting] = useState(false)
@@ -482,7 +494,7 @@ export function WorkspaceMenu() {
   const info = useMemo(() => (gameData ? gameDataInfo(gameData) : null), [gameData])
 
   const topLine = plans.active?.name ?? 'Choose game data'
-  const datasetLabel = DATASET_LABELS[selectedValue] ?? uploadedFilename
+  const datasetLabel = DATASET_LABELS[selectedValue] ?? customDisplayName(selectedValue)
   const statusSuffix = status.type === 'loading' ? ', loading' : status.type === 'error' ? ', error loading data' : ''
   const ariaLabel = (plans.active ? `Plan: ${plans.active.name}` : 'Choose game data') + statusSuffix + (viewerName ? `. ${viewerName}` : '')
 
@@ -524,9 +536,11 @@ export function WorkspaceMenu() {
             <GameDataGroup
               close={close}
               selectedValue={selectedValue}
-              uploadedFilename={uploadedFilename}
+              uploadIds={uploadIds}
+              refreshUploads={refreshUploads}
               loadedInfo={info}
               selectServerDataset={selectServerDataset}
+              selectUpload={selectUpload}
               openUploadPicker={openUploadPicker}
             />
             <div role="separator" className="my-1 border-t border-gray-700" />

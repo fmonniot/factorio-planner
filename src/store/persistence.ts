@@ -3,11 +3,12 @@ import { useGameDataStore } from './gameDataStore'
 import { usePlansStore, plansOfDataSet } from './plansStore'
 import { parseAppState, parsePlanIndex, parseLegacyPlanIndex, parsePlanDataSetStamp, AppStateLoadError } from '../data/loader'
 import {
-  planKey, parseLegacyPlanStorageKey, normalizeDatasetId, isCustomSourceId, isStorageKeyOf, isSameDataSet,
-  CORRUPT_SUFFIX, CUSTOM_LEGACY_PLAN_KEY_PREFIX, CUSTOM_PLAN_INDEX_KEY_PREFIX, CUSTOM_PLAN_KEY_PREFIX,
+  planKey, parseLegacyPlanStorageKey, normalizeDatasetId, isCustomSourceId, isSameDataSet,
+  CORRUPT_SUFFIX,
   PLAN_KEY_PREFIX, PLAN_LIST_KEY, GAME_DATA_SOURCE_KEY,
 } from './sourceId'
 import { SERVER_DATASETS } from './dataSets'
+import { removeUpload } from './uploadStore'
 import { flattenBlock } from '../solver/index'
 import type { AppState, GameData, LegacyPlanIndex, PlanDataSetStamp, PlanEntry, PlanIndex, SubPlan } from '../data/types'
 
@@ -37,7 +38,7 @@ const EXPORT_SLUG_MAX_LENGTH = 40
 const pending = new Set<string>()
 /** The stored list as last read or written, so an unchanged one is not parsed again on every autosave. */
 let lastSynced: { raw: string; lastPlanId: string | null } | null = null
-/** Another tab removed this custom upload's plans; nothing of this data set may be written back. */
+/** Another tab deleted this custom upload with its last plan; nothing of this data set may be written back. */
 let dataSetRemoved = false
 /** The plan this tab last had open in each data set it activated. */
 const lastOpened = new Map<string, string>()
@@ -719,43 +720,46 @@ function migrate(): { index: PlanIndex; written: boolean } {
 // Activation
 // ---------------------------------------------------------------------------
 
-/**
- * Remove the plans stored for custom uploads, except those of `keepSourceId`.
- * Only one upload exists at a time, so its predecessors' plans can never be
- * reached again. Covers the old-layout keys an unfinished migration may have
- * left and the plans of the stored list (written back without them, then their
- * keys removed). Does not touch the plans store: this tab's next sync merges
- * the change, or finds its own upload removed.
- */
-export function removeCustomPlans(keepSourceId?: string): void {
-  const keep = keepSourceId === undefined ? undefined : normalizeDatasetId(keepSourceId)
-  const prefixes = [CUSTOM_LEGACY_PLAN_KEY_PREFIX, CUSTOM_PLAN_INDEX_KEY_PREFIX, CUSTOM_PLAN_KEY_PREFIX]
-  const drops = (p: PlanEntry) => p.dataSet !== null && isCustomSourceId(p.dataSet) && p.dataSet !== keep
+/** The data set of the plan the stored list names as `lastPlanId`; null when there is none or the list is missing or unreadable. */
+export function storedLastDataSet(): string | null {
   try {
-    const keys: string[] = []
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (key === null || !prefixes.some(p => key.startsWith(p))) continue
-      if (keep === undefined || !isStorageKeyOf(key, keep)) keys.push(key)
-    }
-    for (const key of keys) localStorage.removeItem(key)
-    // Plans of a removed upload are never memory-only plans, whatever the stored list says.
-    for (const p of usePlansStore.getState().plans) if (drops(p)) pending.delete(p.id)
-
     const raw = localStorage.getItem(PLAN_LIST_KEY)
     const stored = raw === null ? null : parseStoredIndex(raw)
-    if (stored === null) return
-    const dropped = stored.plans.filter(drops)
-    if (dropped.length === 0) return
-    const lastPlanId = dropped.some(p => p.id === stored.lastPlanId) ? null : stored.lastPlanId
-    localStorage.setItem(PLAN_LIST_KEY, JSON.stringify({ lastPlanId, plans: stored.plans.filter(p => !drops(p)) }))
-    for (const p of dropped) {
-      localStorage.removeItem(planKey(p.id))
-      localStorage.removeItem(planKey(p.id) + CORRUPT_SUFFIX)
-    }
+    if (stored === null || stored.lastPlanId === null) return null
+    return stored.plans.find(p => p.id === stored.lastPlanId)?.dataSet ?? null
   } catch {
-    // localStorage unavailable — ignore.
+    return null
   }
+}
+
+/**
+ * Whether anything still uses the upload `id`: a plan of it in the stored list,
+ * a memory-only plan of this tab, or a list that cannot be read (never delete
+ * on a guess).
+ */
+function listedPlansUse(id: string): boolean {
+  try {
+    const raw = localStorage.getItem(PLAN_LIST_KEY)
+    if (raw === null) return true
+    const stored = parseStoredIndex(raw)
+    if (stored === null) return true
+    if (stored.plans.some(p => p.dataSet === id)) return true
+    return usePlansStore.getState().plans.some(p => p.dataSet === id && pending.has(p.id))
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Delete the stored upload `sourceId` when no plan uses it any more. The plan
+ * list is read again inside the database request that deletes, so a plan
+ * another tab adds meanwhile keeps the upload. Resolves with whether it was
+ * deleted; never rejects.
+ */
+export function releaseUnusedUpload(sourceId: string): Promise<boolean> {
+  const id = normalizeDatasetId(sourceId)
+  if (!isCustomSourceId(id)) return Promise.resolve(false)
+  return removeUpload(id, () => !listedPlansUse(id)).catch(() => false)
 }
 
 /**
@@ -768,15 +772,13 @@ export function removeCustomPlans(keepSourceId?: string): void {
  *
  * The key is switched before the store is replaced, so the previous data
  * set's plan is never written under the new key (and is not saved first:
- * removed custom-upload keys must not come back).
+ * plans of an upload another tab deleted must not come back).
  */
 export function activateDataSet(sourceId: string): void {
   const id = normalizeDatasetId(sourceId)
   if (id === usePlansStore.getState().sourceId) return
-  // Only one custom upload exists at a time; drop plans of replaced ones.
-  if (isCustomSourceId(id)) removeCustomPlans(id)
   if (dataSetRemoved) {
-    // The tab's upload was removed elsewhere: its plans must not come back through `pending`.
+    // Another tab deleted the tab's upload with its last plan: its plans must not come back through `pending`.
     const left = usePlansStore.getState().sourceId
     for (const p of usePlansStore.getState().plans) if (p.dataSet === left) pending.delete(p.id)
   }
@@ -842,7 +844,7 @@ function guardActive(sourceId?: string): LoadAppStateResult | null {
  * set is loaded without saving the deleted one. Does nothing without a
  * readable stored list (an unreadable one is only recovered at startup) or
  * unless the data set is loaded, and never writes the list. When the stored
- * list has no plan of this tab's custom upload, another tab removed it: later
+ * list has no plan of this tab's custom upload, another tab deleted it: later
  * writes are suppressed. Returns the stored `lastPlanId`, null when unknown.
  */
 export function syncPlanIndex(): string | null {
@@ -868,7 +870,7 @@ export function syncPlanIndex(): string | null {
   const mineMem = plansOfDataSet(memory, sourceId)
   if (!stored.plans.some(p => p.dataSet === sourceId)) {
     if (isCustomSourceId(sourceId)) {
-      // Another tab removed this upload (its plans are gone from the list).
+      // Another tab deleted this upload with its last plan (its plans are gone from the list).
       if (mineMem.some(p => !pending.has(p.id))) {
         dataSetRemoved = true
         return null
@@ -1007,6 +1009,7 @@ export function deletePlan(planId: string): LoadAppStateResult {
   const nextActive = wasActive ? (mineAfter[at] ?? mineAfter[at - 1] ?? mineAfter[0]).id : activePlanId
   commitIndex(next, nextActive, wasActive, storedLast)
   if (wasActive) loadActivePlan()
+  if (isCustomSourceId(sourceId)) void releaseUnusedUpload(sourceId)
   return { type: 'ok' }
 }
 

@@ -552,8 +552,8 @@ It opens a panel named "Plan and game data", in order:
 
 - the [Plans](#plans) section (heading, plan radio items, action tiles), only when a data set is
   active;
-- a separator, then a **Game data** group: **Nullius**, **Seablock**, the name of the uploaded file
-  once there is one, and **Upload file…**; the current data set is the checked item (see
+- a separator, then a **Game data** group: **Nullius**, **Seablock**, one item per stored upload
+  (labelled with its file name) and **Upload file…**; the current data set is the checked item (see
   [Game data set](#game-data-set)). The radio items carry their label as `aria-label`;
 - a separator, then the **In-game viewer** submenu item (see [In-game viewer](#in-game-viewer)) and another separator;
 - only once game data is loaded: the **Default machines** submenu item (see below) and another separator;
@@ -603,7 +603,7 @@ recipes are the non-hidden ones. They show whether or not the data set is loaded
 loaded reads them from its `info.json` (`useDataSetInfos`, which reads both on first use and keeps what it
 read), fetched only while the menu is open (`GameDataGroup`), so the lines appear a moment after the menu
 does; the checked one uses the loaded data, which is the same bundle. An info that cannot be read leaves
-that data set without the lines. The uploaded file's item has the line once loaded and no version, since
+that data set without the lines. The checked upload's item has the line once loaded and no version, since
 a custom export has no info.json.
 
 **Context menus.** `RowActionsMenu`, `ConnectionMenu` and the block tab menu are portalled `role="menu"` panels that do not take focus when they open. `useMenuKeyboard(ref, onClose, { grid? })` (`factory/`) binds a document keydown (capture) listener while one is mounted: the first ArrowDown enters at the first enabled item and the first ArrowUp at the last, then Up, Down, Home and End walk the enabled items (`menuitem`, `menuitemcheckbox` and `menuitemradio` buttons; `ITEM_SELECTOR`) and wrap; with `grid` (a selector) the items it matches form a 2-D grid after the list (the block tab menu's colour cells). Tab calls `onClose` without preventing the key, after giving focus back to where it was when the menu opened. Escape stays with each menu's own handler.
@@ -694,17 +694,30 @@ The workspace menu's Game data group (`useGameDataSource` in `WorkspaceMenu.tsx`
 - the bundled datasets, **Nullius** and **Seablock** (served from
   `public/data/<dataset>/game-data.json`);
 - **Upload file…**, which opens a file chooser for a custom `game-data.json`;
-- the name of the uploaded file, once there is one.
+- one item per stored upload, labelled with its file name (with the fingerprint in brackets when two
+  stored uploads share a name), listed by name below the bundled data sets.
 
-Picking the checked bundled data set again does nothing, unless its last load failed (then it
-retries); the uploaded file's item only closes the menu (upload the file again to retry).
+Picking the checked data set again does nothing, unless its last load failed (then it retries).
 Each bundled item shows its data set's version and mod and recipe counts, loaded or not (see
-[Workspace menu](#workspace-menu)). A failure to store the upload or to clear it when switching (IndexedDB blocked) shows the same
-"Error loading data" label and leaves the previous choice checked. Picking a data set before the
-stored upload has been read abandons that pending read.
-Picking a bundled dataset remembers the choice in `localStorage` and clears any
-stored upload. An uploaded file is stored in IndexedDB (database
-`factorio-planner`) and reloaded on the next visit. With neither, no item is
+[Workspace menu](#workspace-menu)); the checked upload shows the same line once loaded. Picking
+a bundled data set remembers the choice in `localStorage` and clears nothing: stored uploads and
+every plan stay. Picking an upload forgets the bundled choice and loads the stored file. Picking a
+data set before the stored uploads have been read abandons that pending read, and a later pick wins
+over an earlier one whose read ends after it.
+
+An uploaded file is stored in IndexedDB (database `factorio-planner` version 2, object store
+`game-data`) under its source id `custom:<filename>#<fingerprint>` as `{ json, filename, uploadedAt }`,
+and is validated first: an invalid file is not stored and shows "Error loading data". Uploading a file
+whose name and mod set give an id that is already stored replaces its content for every plan that
+uses it; a different mod set or file name makes a new upload next to the others. A failure to store
+the file shows the same "Error loading data" label and leaves the previous choice checked. An upload
+is deleted with the last plan that uses it, after the stored plan list is read again inside the
+database request that deletes it (so a plan another tab just added keeps it); a list that is missing
+or unreadable, and a memory-only plan of this tab, count as use. Deleting a data set's only plan
+leaves a fresh "Plan 1", so nothing in the interface reaches that clean-up yet.
+
+When nothing remembers a bundled choice, the start loads the upload of the last opened plan (the
+stored list's `lastPlanId`), else the first stored upload by name. With neither, no item is
 checked, nothing is loaded and the table lists the bundled data sets, one full-width button each (`DataSetPicker`), with the version of the mod the data set is named after and the same line the menu shows (Factorio version, mod and recipe counts), read from the data set's `info.json` (a data set whose info cannot be read is listed without; a pick there is the same as picking in the menu, through `uiStore.dataSetRequest`), with a line saying that game data exported from the player's own mods goes through **Upload file…** in the workspace menu (so it is not taken for a plan export), whose button reads "Choose game data". While a data set loads the buttons are disabled, and after a failed load the error shows above them and a button retries. "Loading…"
 or "Error loading data" shows as the button's sub-line while loading or after a validation
 failure or an HTTP error on the bundle ("Could not load the game data (HTTP 404)"; the tooltip carries the error message).
@@ -718,13 +731,12 @@ records: the bundled data set's id for a bundled
 dataset, or `custom:<filename>#<fingerprint>` for an
 upload, where the fingerprint is a short hash of the data's `modSet`, so uploads
 with different names or different mod sets do not share a plan (two files with the
-same name and the same mod set do; the menu still lists the file name).
+same name and the same mod set are the same upload).
 Reloading the same data set does not reset the plan, and a failed load leaves the
 current plan untouched.
 
-Only one upload exists at a time, so its plans do too: activating an upload
-removes the plans of earlier uploads, and picking a bundled dataset (which clears
-the stored upload) removes every upload plan.
+Uploads are kept side by side, and so are their plans: activating an upload or a bundled data set
+removes no plans.
 
 Legacy data-set id. A `kompetenz-seablock/` value stored in `localStorage` by
 older versions is normalised to `kompetenz-seablock` and rewritten on load; if the

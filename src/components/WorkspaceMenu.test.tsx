@@ -7,6 +7,8 @@ import { usePlansStore } from '../store/plansStore'
 import { useBlockStore, makeEmptyBlock } from '../store/blockStore'
 import { useUiStore } from '../store/uiStore'
 import { activateDataSet } from '../store/persistence'
+import { customPlanSourceId, customSourceId, PLAN_LIST_KEY } from '../store/sourceId'
+import { makeFakeIndexedDb, type FakeIndexedDbOptions } from '../test/fakeIndexedDb'
 import type { GameData } from '../data/types'
 import { makeMenuGameData } from '../test/menuGameData'
 import { clearDataSetInfoCache } from './useDataSetInfos'
@@ -15,22 +17,15 @@ const KEY = 'factorio-planner:game-data-source'
 
 const importGameDataUrl = vi.fn()
 
-// Minimal IndexedDB stand-in: the mount effect reads the stored upload, and
-// there is never one here. Writes complete immediately.
-function fakeIndexedDb(opts: { stored?: unknown; getGate?: Promise<void>; failWrites?: boolean } = {}) {
-  const request = (result: unknown, gate?: Promise<void>) => {
-    const req: { result: unknown; onsuccess?: () => void } = { result }
-    void (gate ?? Promise.resolve()).then(() => req.onsuccess?.())
-    return req
-  }
-  const tx = () => {
-    const t: { oncomplete?: () => void; onerror?: () => void; error?: unknown; objectStore: () => unknown } = {
-      objectStore: () => ({ get: () => request(opts.stored, opts.getGate), put: () => {}, delete: () => {} }),
-    }
-    queueMicrotask(() => (opts.failWrites ? (t.error = new Error('blocked'), t.onerror?.()) : t.oncomplete?.()))
-    return t
-  }
-  return { open: () => request({ transaction: tx, createObjectStore: () => {} }) }
+/** A stored upload record, as the upload store keeps it. */
+const record = (json: string, filename: string) => ({ json, filename, uploadedAt: '2026-01-01T00:00:00.000Z' })
+const menuJson = (factorioVersion = '2.0.0', modSet: Record<string, string> = makeMenuGameData().modSet) =>
+  JSON.stringify({ ...makeMenuGameData(), factorioVersion, modSet })
+const idOf = (filename: string, json = menuJson()) => customPlanSourceId(filename, JSON.parse(json).modSet)
+const stubIdb = (opts: FakeIndexedDbOptions = {}) => {
+  const fake = makeFakeIndexedDb({ version: 2, ...opts })
+  vi.stubGlobal('indexedDB', fake.factory)
+  return fake
 }
 
 // What the info.json of each bundled data set says; any other URL is a 404.
@@ -46,7 +41,7 @@ const serveInfos = (infos: Record<string, unknown> = INFOS) => vi.stubGlobal('fe
 beforeEach(() => {
   clearDataSetInfoCache()
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('', { status: 404 }))))
-  vi.stubGlobal('indexedDB', fakeIndexedDb())
+  stubIdb()
   localStorage.clear()
   useBlockStore.setState({ defaultMachineOverrides: {} })
   useUiStore.setState({ rateUnit: 'min', defaultMachinesRequest: null })
@@ -243,7 +238,7 @@ describe('WorkspaceMenu', () => {
     let release!: () => void
     const getGate = new Promise<void>(r => { release = r })
     const importGameData = vi.fn()
-    vi.stubGlobal('indexedDB', fakeIndexedDb({ stored: { json: '{}', filename: 'mine.json' }, getGate }))
+    stubIdb({ records: { [idOf('mine.json')]: record(menuJson(), 'mine.json') }, getGate })
     useGameDataStore.setState({ importGameData })
     render(<WorkspaceMenu />)
     await openMenu()
@@ -253,34 +248,20 @@ describe('WorkspaceMenu', () => {
     expect(importGameData, 'the stored upload is abandoned').not.toHaveBeenCalled()
     await openMenu()
     expect(screen.getByRole('menuitemradio', { name: 'Nullius' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.queryByLabelText('mine.json')).toBeNull()
+    expect(screen.getByRole('menuitemradio', { name: 'mine.json' })).toHaveAttribute('aria-checked', 'false')
   })
 
-  it('reports a failed switch and keeps the previous choice checked', async () => {
+  it('does not touch IndexedDB when a bundled data set is picked', async () => {
+    const fake = stubIdb({ records: { [idOf('mine.json')]: record(menuJson(), 'mine.json') } })
     localStorage.setItem(KEY, 'nullius')
-    vi.stubGlobal('indexedDB', fakeIndexedDb({ failWrites: true }))
     render(<WorkspaceMenu />)
     await openMenu()
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Seablock' }))
-    expect(await screen.findByText('Error loading data')).toHaveAttribute('data-tip', expect.stringContaining('blocked'))
-    expect(importGameDataUrl).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem(KEY)).toBe('nullius')
+    expect(fake.log.filter(l => l !== 'getAllKeys'), 'only the listing reads').toEqual([])
+    expect(localStorage.getItem(KEY)).toBe('kompetenz-seablock')
     await openMenu()
-    expect(screen.getByRole('menuitemradio', { name: 'Nullius' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByRole('menuitemradio', { name: 'Seablock' })).toHaveAttribute('aria-checked', 'false')
-  })
-
-  it('reports a failed upload save instead of rejecting', async () => {
-    vi.stubGlobal('indexedDB', fakeIndexedDb({ failWrites: true }))
-    const importGameDataFile = vi.fn()
-    useGameDataStore.setState({ importGameDataFile })
-    render(<WorkspaceMenu />)
-    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    await userEvent.upload(input, new File(['{}'], 'mine.json', { type: 'application/json' }))
-    expect(await screen.findByText('Error loading data')).toBeInTheDocument()
-    expect(importGameDataFile).not.toHaveBeenCalled()
-    await openMenu()
-    expect(screen.queryByLabelText('mine.json')).toBeNull()
+    expect(screen.getByRole('menuitemradio', { name: 'mine.json' })).toHaveAttribute('aria-checked', 'false')
+    expect(fake.records.size).toBe(1)
   })
 
   it('opens the hidden file input from Upload file…', async () => {
@@ -591,5 +572,166 @@ describe('WorkspaceMenu plan export', () => {
     expect(blobs).toHaveLength(1)
     const exported = JSON.parse(await blobs[0].text()) as { dataSet: unknown }
     expect(exported.dataSet).toEqual({ id: 'nullius', name: 'Nullius', factorioVersion: '2.0.0' })
+  })
+})
+
+describe('WorkspaceMenu uploads', () => {
+  const importGameData = vi.fn()
+  const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
+  const upload = (name: string, content = menuJson()) =>
+    userEvent.upload(fileInput(), new File([content], name, { type: 'application/json' }))
+  const plansList = (lastPlanId: string, dataSet: string) => localStorage.setItem(PLAN_LIST_KEY, JSON.stringify({
+    lastPlanId,
+    plans: [{ id: lastPlanId, name: 'P', dataSet, updatedAt: '2026-01-01T00:00:00.000Z' }],
+  }))
+
+  beforeEach(() => {
+    importGameData.mockReset()
+    useGameDataStore.setState({ importGameData })
+  })
+
+  it('lists every stored upload as a radio item', async () => {
+    stubIdb({ records: {
+      [idOf('a.json')]: record(menuJson(), 'a.json'),
+      [idOf('b.json')]: record(menuJson(), 'b.json'),
+    } })
+    localStorage.setItem(KEY, 'nullius')
+    render(<WorkspaceMenu />)
+    await openMenu()
+    expect(await screen.findByRole('menuitemradio', { name: 'a.json' })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('menuitemradio', { name: 'b.json' })).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('loads the upload of the last opened plan on start', async () => {
+    const aJson = menuJson('2.0.1'), bJson = menuJson('2.0.2')
+    stubIdb({ records: { [idOf('a.json')]: record(aJson, 'a.json'), [idOf('b.json')]: record(bJson, 'b.json') } })
+    plansList('p1', idOf('b.json'))
+    render(<WorkspaceMenu />)
+    await waitFor(() => expect(importGameData).toHaveBeenCalledWith(bJson, customSourceId('b.json')))
+    await openMenu()
+    expect(await screen.findByRole('menuitemradio', { name: 'b.json' })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('loads the first upload by name when no plan names one', async () => {
+    const aJson = menuJson('2.0.1')
+    stubIdb({ records: { [idOf('b.json')]: record(menuJson(), 'b.json'), [idOf('a.json')]: record(aJson, 'a.json') } })
+    render(<WorkspaceMenu />)
+    await waitFor(() => expect(importGameData).toHaveBeenCalledWith(aJson, customSourceId('a.json')))
+  })
+
+  it('loads the remembered bundled data set without reading the uploads', async () => {
+    const fake = stubIdb({ records: { [idOf('a.json')]: record(menuJson(), 'a.json') } })
+    localStorage.setItem(KEY, 'nullius')
+    render(<WorkspaceMenu />)
+    await openMenu()
+    await screen.findByRole('menuitemradio', { name: 'a.json' })
+    expect(importGameDataUrl).toHaveBeenCalledTimes(1)
+    expect(fake.log.filter(l => l.startsWith('get:'))).toEqual([])
+  })
+
+  it('selects a stored upload, and does nothing when the checked one is picked again', async () => {
+    const aJson = menuJson('2.0.1')
+    stubIdb({ records: { [idOf('a.json')]: record(aJson, 'a.json') } })
+    localStorage.setItem(KEY, 'nullius')
+    render(<WorkspaceMenu />)
+    await openMenu()
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'a.json' }))
+    await waitFor(() => expect(importGameData).toHaveBeenCalledWith(aJson, customSourceId('a.json')))
+    expect(localStorage.getItem(KEY)).toBeNull()
+    await openMenu()
+    expect(screen.getByRole('menuitemradio', { name: 'a.json' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'a.json' }))
+    await new Promise(r => setTimeout(r, 0))
+    expect(importGameData).toHaveBeenCalledTimes(1)
+  })
+
+  it('stores a new upload under its source id and loads it', async () => {
+    const fake = stubIdb()
+    useGameDataStore.setState({ importGameData: useGameDataStore.getInitialState().importGameData })
+    render(<WorkspaceMenu />)
+    await upload('mine.json')
+    const id = idOf('mine.json')
+    await waitFor(() => expect([...fake.records.keys()]).toEqual([id]))
+    const status = useGameDataStore.getState().status
+    expect(status.type === 'loaded' && status.sourceId).toBe(id)
+    await openMenu()
+    expect(await screen.findByRole('menuitemradio', { name: 'mine.json' })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('replaces an upload with the same name and mod set', async () => {
+    const fake = stubIdb()
+    render(<WorkspaceMenu />)
+    await upload('mine.json')
+    const newer = menuJson('2.0.9')
+    await upload('mine.json', newer)
+    await waitFor(() => expect(importGameData).toHaveBeenCalledTimes(2))
+    expect(fake.records.size).toBe(1)
+    expect((fake.records.get(idOf('mine.json')) as { json: string }).json).toBe(newer)
+  })
+
+  it('keeps two uploads that share a name but not a mod set, told apart by their fingerprint', async () => {
+    const fake = stubIdb()
+    render(<WorkspaceMenu />)
+    await upload('mine.json')
+    await upload('mine.json', menuJson('2.0.0', { ...makeMenuGameData().modSet, extra: '1' }))
+    await waitFor(() => expect(fake.records.size).toBe(2))
+    await waitFor(() => expect(importGameData).toHaveBeenCalledTimes(2))
+    await openMenu()
+    const fp = (json: string) => idOf('mine.json', json).slice(-8)
+    const second = menuJson('2.0.0', { ...makeMenuGameData().modSet, extra: '1' })
+    expect(await screen.findByRole('menuitemradio', { name: `mine.json (${fp(menuJson())})` })).toBeInTheDocument()
+    expect(screen.getByRole('menuitemradio', { name: `mine.json (${fp(second)})` })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('stores nothing for an invalid file', async () => {
+    const fake = stubIdb()
+    render(<WorkspaceMenu />)
+    await upload('bad.json', '{}')
+    expect(await screen.findByText('Error loading data')).toBeInTheDocument()
+    expect(fake.log.filter(l => l.startsWith('put') || l.startsWith('delete'))).toEqual([])
+    expect(importGameData).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed write and lists nothing', async () => {
+    stubIdb({ failWrites: true })
+    render(<WorkspaceMenu />)
+    await upload('mine.json')
+    expect(await screen.findByText('Error loading data')).toHaveAttribute('data-tip', expect.stringContaining('blocked'))
+    expect(importGameData).not.toHaveBeenCalled()
+    await openMenu()
+    expect(screen.queryByRole('menuitemradio', { name: 'mine.json' })).toBeNull()
+  })
+
+  it('reports an upload that vanished between listing and picking, and refreshes the list', async () => {
+    const fake = stubIdb({ records: { [idOf('a.json')]: record(menuJson(), 'a.json') } })
+    localStorage.setItem(KEY, 'nullius')
+    render(<WorkspaceMenu />)
+    await openMenu()
+    const item = await screen.findByRole('menuitemradio', { name: 'a.json' })
+    fake.records.clear()
+    await userEvent.click(item)
+    expect(await screen.findByText('Error loading data')).toBeInTheDocument()
+    expect(importGameData).not.toHaveBeenCalled()
+    await openMenu()
+    await waitFor(() => expect(screen.queryByRole('menuitemradio', { name: 'a.json' })).toBeNull())
+  })
+
+  it('lets the last pick win when an earlier upload read ends later', async () => {
+    let release!: () => void
+    const getGate = new Promise<void>(r => { release = r })
+    const aJson = menuJson('2.0.1'), bJson = menuJson('2.0.2')
+    stubIdb({ records: { [idOf('a.json')]: record(aJson, 'a.json'), [idOf('b.json')]: record(bJson, 'b.json') } })
+    localStorage.setItem(KEY, 'nullius')
+    render(<WorkspaceMenu />)
+    await openMenu()
+    const a = await screen.findByRole('menuitemradio', { name: 'a.json' })
+    vi.unstubAllGlobals()
+    stubIdb({ records: { [idOf('a.json')]: record(aJson, 'a.json'), [idOf('b.json')]: record(bJson, 'b.json') }, getGate })
+    await userEvent.click(a)
+    await openMenu()
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'b.json' }))
+    release()
+    await waitFor(() => expect(importGameData).toHaveBeenCalledTimes(1))
+    expect(importGameData).toHaveBeenCalledWith(bJson, customSourceId('b.json'))
   })
 })

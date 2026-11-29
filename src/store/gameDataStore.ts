@@ -50,7 +50,7 @@ export interface GameDataStoreState {
 // Store
 // ---------------------------------------------------------------------------
 
-function errorStatus(err: unknown): GameDataStatus {
+export function errorStatus(err: unknown): GameDataStatus {
   if (err instanceof GameDataLoadError) {
     return { type: 'error', message: err.message }
   } else if (err instanceof SyntaxError) {

@@ -810,6 +810,17 @@ export type Technology = z.output<typeof TechnologySchema>
 export type TechnologyCost = z.output<typeof TechnologyCostSchema>
 export type ResearchTrigger = z.output<typeof ResearchTriggerSchema>
 export type GameData = z.output<typeof GameDataSchema>
+
+/** What a game-data file's mod set alone looks like (read to key an upload without loading the whole file). */
+export const ModSetOnlySchema = z.object({ modSet: z.record(z.string(), z.string()) })
+
+/** One uploaded game-data file as kept in IndexedDB. */
+export const StoredUploadSchema = z.object({
+  json: z.string(),
+  filename: z.string(),
+  uploadedAt: z.string().datetime(),
+})
+export type StoredUpload = z.output<typeof StoredUploadSchema>
 export type DataSetInfo = z.output<typeof DataSetInfoSchema>
 
 export type Product = z.output<typeof ProductSchema>
