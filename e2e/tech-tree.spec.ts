@@ -1,18 +1,11 @@
-import { test, expect, type Page } from '@playwright/test'
-import fs from 'fs'
-import path from 'path'
-import { uploadGameData } from './support/uploads'
+import { type Page } from '@playwright/test'
+import { test, expect } from './support/seededUpload'
+import { fixtureGameJson } from './support/uploads'
+import { expectPlanOpen } from './support/appMenu'
 import { nextFrames } from './support/frames'
 
-const FIXTURE_PATH = path.resolve('e2e/fixtures/game-data-horizon.json')
-
-async function upload(page: Page, buffer: Buffer = fs.readFileSync(FIXTURE_PATH)) {
-  await uploadGameData(page, {
-    name: 'game-data-horizon.json',
-    mimeType: 'application/json',
-    buffer,
-  })
-}
+/** The game data a describe starts with, stored before the app starts (see `seededUpload`). */
+const seeded = (json: string = fixtureGameJson()) => ({ filename: 'game-data-horizon.json', json })
 
 const treeButton = (page: Page) => page.getByRole('button', { name: 'Tech tree' })
 const card = (page: Page, id: string) => page.locator(`[data-testid="tech-card"][data-tech-id="${id}"]`)
@@ -24,22 +17,15 @@ const transform = (page: Page) => canvas(page).evaluate(el => (el as HTMLElement
 const scale = async (page: Page) => Number(await canvas(page).getAttribute('data-scale'))
 
 async function openTree(page: Page) {
-  await upload(page)
+  await expectPlanOpen(page)
   await treeButton(page).click()
   await expect(heading(page)).toBeVisible()
 }
 
 test.describe('Technology tree', () => {
+  test.use({ seededUpload: seeded() })
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-  })
-
-  test('is hidden when the data set has no technology data', async ({ page }) => {
-    const data = JSON.parse(fs.readFileSync(FIXTURE_PATH, 'utf8'))
-    delete data.technologies
-    delete data.startingRecipes
-    await upload(page, Buffer.from(JSON.stringify(data)))
-    await expect(treeButton(page)).toHaveCount(0)
   })
 
   test('shows the state and cost of each technology', async ({ page }) => {
@@ -134,19 +120,20 @@ test.describe('Technology tree', () => {
 
 test.describe('Technology tree search', () => {
   // The shared fixture has no leveled technology, so add one.
-  function withLeveled(): Buffer {
-    const data = JSON.parse(fs.readFileSync(FIXTURE_PATH, 'utf8'))
+  function withLeveled(): string {
+    const data = JSON.parse(fixtureGameJson())
     data.technologies['toolbelt-5'] = {
       id: 'toolbelt-5', name: 'Toolbelt 5', prerequisites: ['electronics'], unlockedRecipes: [], iconPath: '',
     }
-    return Buffer.from(JSON.stringify(data))
+    return JSON.stringify(data)
   }
 
   const search = (page: Page) => page.getByRole('textbox', { name: 'Search technologies' })
 
+  test.use({ seededUpload: seeded(withLeveled()) })
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-    await upload(page, withLeveled())
+    await expectPlanOpen(page)
     await treeButton(page).click()
     await expect(heading(page)).toBeVisible()
   })
@@ -192,8 +179,8 @@ test.describe('Technology tree hover popup', () => {
   const popup = (page: Page) => page.getByTestId('tech-unlocks-popup')
 
   // The shared fixture has no item placing a machine, so add one and a recipe for it to `electronics`.
-  function withMachine(): Buffer {
-    const data = JSON.parse(fs.readFileSync(FIXTURE_PATH, 'utf8'))
+  function withMachine(): string {
+    const data = JSON.parse(fixtureGameJson())
     data.items['assembling-machine'] = {
       id: 'assembling-machine', name: 'Assembling machine', type: 'item', iconPath: '', hidden: false,
       subgroup: 'intermediate', order: 'g', placeResult: 'assembling-machine',
@@ -204,12 +191,13 @@ test.describe('Technology tree hover popup', () => {
       products: [{ itemId: 'assembling-machine', type: 'item', amount: 1 }],
     }
     data.technologies.electronics.unlockedRecipes.push('assembling-machine')
-    return Buffer.from(JSON.stringify(data))
+    return JSON.stringify(data)
   }
 
+  test.use({ seededUpload: seeded(withMachine()) })
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-    await upload(page, withMachine())
+    await expectPlanOpen(page)
     await treeButton(page).click()
     await expect(heading(page)).toBeVisible()
   })

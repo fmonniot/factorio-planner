@@ -11,6 +11,11 @@ const NULLIUS_PATH = path.resolve('public/data/nullius/game-data.json')
 /** The bundled Nullius game data, as an uploadable file's text. */
 export const nulliusJson = (): string => readFileSync(NULLIUS_PATH, 'utf-8')
 
+export const FIXTURE_GAME_DATA_PATH = path.resolve('e2e/fixtures/game-data-horizon.json')
+
+/** A small game data file (one mod set, a handful of recipes), as an uploadable file's text: for tests whose subject is not the data. */
+export const fixtureGameJson = (): string => readFileSync(FIXTURE_GAME_DATA_PATH, 'utf-8')
+
 /** The same file with another Factorio version (same name and mod set: re-uploading replaces). */
 export function withVersion(json: string, factorioVersion: string): string {
   return JSON.stringify({ ...JSON.parse(json), factorioVersion })

@@ -83,8 +83,6 @@ test.describe('Plan export', () => {
 
   test('Export from a library row downloads the stored plan with the stamp of its game', async ({ page }) => {
     await page.goto('./')
-    await page.evaluate(() => { localStorage.clear(); localStorage.setItem('factorio-planner:ui', JSON.stringify({ summaryCollapsed: false })) })
-    await page.reload()
     await selectDataset(page, 'Seablock')
     await renameActivePlan(page, 'Sea run')
     await page.getByRole('button', { name: 'Add product', exact: true }).click()

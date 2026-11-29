@@ -6,18 +6,12 @@ import { openLibrary, libraryRow, planNames } from './support/planMenu'
 
 const T0 = '2026-01-01T00:00:00.000Z'
 
-async function cleanProfile(page: Page) {
-  await page.goto('./')
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('factorio-planner:ui', JSON.stringify({ summaryCollapsed: false })) })
-  await page.reload()
-}
-
 const readList = (page: Page) =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key)!) as { lastPlanId: string | null; plans: { id: string; name: string; dataSet: string | null; updatedAt: string }[] }, PLAN_LIST_KEY)
 
 test.describe('plan library', () => {
   test.beforeEach(async ({ page }) => {
-    await cleanProfile(page)
+    await page.goto('./')
   })
 
   test('rows show the name, the game and the last edit; the row opens its plan', async ({ page }) => {

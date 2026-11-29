@@ -124,8 +124,6 @@ test.describe('workspace menu', () => {
 
   test('first visit: New plan offers the data sets, nothing is checked, Import plan is enabled', async ({ page }) => {
     await page.goto('./')
-    await page.evaluate(() => localStorage.clear())
-    await page.reload()
     await libraryView(page).getByRole('button', { name: 'New plan', exact: true }).click()
     const picker = page.getByRole('group', { name: 'Game data sets' })
     await expect(picker.getByRole('button', { name: 'Nullius' })).toBeVisible()
@@ -141,8 +139,6 @@ test.describe('workspace menu', () => {
 
   test('New plan on Seablock from the library loads it and checks it in the menu', async ({ page }) => {
     await page.goto('./')
-    await page.evaluate(() => localStorage.clear())
-    await page.reload()
     await libraryView(page).getByRole('button', { name: 'New plan', exact: true }).click()
     await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Seablock' }).click()
     await expectDataset(page, 'Seablock')

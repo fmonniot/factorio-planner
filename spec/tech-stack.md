@@ -69,7 +69,7 @@ Vitest runs three projects (see `vitest.config.ts`): `dom` (component tests unde
 | Integration | Vitest (`node`) | Loading the committed Nullius `game-data.json` against the schema; solver invariants on that real data (`src/solver/index.integration.test.ts`) |
 | Component tests | React Testing Library + Vitest (`dom`) | Item picker, recipe row interactions, modal flows, goal CRUD |
 | Build scripts | Vitest (`scripts`) | Icon layer compositing (synthetic pixel checks and golden images) |
-| E2E | Playwright | Full plan creation flows against the production build served by `vite preview` under the `/factorio-planner/` base path (Nullius data); `npm run test:e2e:dev` runs them against the dev server |
+| E2E | Playwright | Full plan creation flows against the production build served by `vite preview` under the `/factorio-planner/` base path (Nullius data); `npm run test:e2e:dev` runs them against the dev server. A spec whose subject is not the upload or the plan list seeds them (`loadPlanObject` in `e2e/support/loadPlan.ts` for a plan, the `seededUpload` option of `e2e/support/seededUpload.ts` for a game data file) instead of clicking to them; the tests of the upload dialog and of the library stay on the UI |
 
 The synthetic cases in [test-synthetic.md](test-synthetic.md) are the reference values for the solver; they are automated in `src/solver/synthetic.test.ts`. They stay on synthetic fixtures so a re-export cannot break it, while `src/solver/index.integration.test.ts` asserts invariants (finite non-negative flows, positive machine counts, mass balance, a machine for every recipe category) on the real export and may need updating when the data is re-exported.
 

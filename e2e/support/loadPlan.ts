@@ -33,10 +33,23 @@ export async function loadPlanFixture(
   gameDataSource: 'nullius' | 'kompetenz-seablock' | null = 'nullius',
   opts: { waitForOpen?: boolean } = {},
 ): Promise<void> {
-  const json = fs.readFileSync(planFixturePath, 'utf8')
+  await loadPlanObject(page, JSON.parse(fs.readFileSync(planFixturePath, 'utf8')), gameDataSource, opts)
+}
+
+/**
+ * `loadPlanFixture` for a plan built in the test. With `once: true` the seed is written only while there is no plan
+ * list yet, so a reload keeps the plans imported or edited since instead of showing the seed again.
+ */
+export async function loadPlanObject(
+  page: Page,
+  plan: object,
+  gameDataSource: 'nullius' | 'kompetenz-seablock' | null = 'nullius',
+  opts: { waitForOpen?: boolean; once?: boolean } = {},
+): Promise<void> {
   const dataSet = gameDataSource ?? 'nullius'
   await page.addInitScript(
-    ({ listKey, listJson, bodyKey, bodyJson }) => {
+    ({ listKey, listJson, bodyKey, bodyJson, once }) => {
+      if (once && localStorage.getItem(listKey) !== null) return
       localStorage.setItem(listKey, listJson)
       localStorage.setItem(bodyKey, bodyJson)
     },
@@ -47,7 +60,8 @@ export async function loadPlanFixture(
         plans: [{ id: FIXTURE_PLAN_ID, name: 'Plan 1', dataSet, updatedAt: '2026-01-01T00:00:00.000Z' }],
       }),
       bodyKey: planKey(FIXTURE_PLAN_ID),
-      bodyJson: json,
+      bodyJson: JSON.stringify(plan),
+      once: opts.once === true,
     },
   )
   await page.goto('./')
