@@ -7,6 +7,9 @@ import { usePlansStore } from '../store/plansStore'
 import { useBlockStore, makeEmptyBlock } from '../store/blockStore'
 import { useUiStore } from '../store/uiStore'
 import { createPlanFor } from '../store/persistence'
+import { SERVER_DATASETS } from '../store/dataSets'
+import { uploadSourceId } from '../store/uploadStore'
+import { makeFakeIndexedDb } from '../test/fakeIndexedDb'
 import type { GameData } from '../data/types'
 import { makeMenuGameData } from '../test/menuGameData'
 import { clearDataSetInfoCache } from './useDataSetInfos'
@@ -325,9 +328,24 @@ describe('WorkspaceMenu plan import', () => {
     fireEvent.change(input)
   }
 
-  it('imports a clean file as a new plan without asking', async () => {
+  const NULLIUS_STAMP = { id: 'nullius' }
+  /** Bundled data sets answer with the menu game data; the rest is a 404. */
+  const stubBundled = () => vi.stubGlobal('fetch', vi.fn((url: string) =>
+    Promise.resolve(SERVER_DATASETS.some(d => d.url === String(url)) ? new Response(JSON.stringify(makeMenuGameData())) : new Response('', { status: 404 }))))
+  /** An `importGameDataUrl` that loads like the real one, noting what the store held when it was called. */
+  const loadingImport = () => {
+    const held: unknown[] = []
+    importGameDataUrl.mockImplementation(async (_url: string, id: string) => {
+      const status = useGameDataStore.getState().status
+      held.push(status.type === 'loaded' ? status.gameData : null)
+      useGameDataStore.setState({ status: { type: 'loaded', gameData: makeMenuGameData(), sourceId: id } })
+    })
+    return held
+  }
+
+  it('imports a clean stamped file as a new plan without asking', async () => {
     render(<WorkspaceMenu />)
-    await pick(planFile('clean.json'))
+    await pick(planFile('clean.json', undefined, NULLIUS_STAMP))
     await waitFor(() => expect(planCount()).toBe(2))
     expect(usePlansStore.getState().plans[1].name).toBe('clean')
     expect(screen.queryByRole('heading')).not.toBeInTheDocument()
@@ -335,7 +353,7 @@ describe('WorkspaceMenu plan import', () => {
 
   it('warns about unknown ids and adds nothing on Cancel', async () => {
     render(<WorkspaceMenu />)
-    await pick(planFile('ghost.json', 'ghost-item'))
+    await pick(planFile('ghost.json', 'ghost-item', NULLIUS_STAMP))
     expect(await screen.findByTestId('import-unknown-ids')).toHaveTextContent('ghost-item')
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(planCount()).toBe(1)
@@ -344,50 +362,141 @@ describe('WorkspaceMenu plan import', () => {
 
   it('adds the plan on Import anyway', async () => {
     render(<WorkspaceMenu />)
-    await pick(planFile('ghost.json', 'ghost-item'))
+    await pick(planFile('ghost.json', 'ghost-item', NULLIUS_STAMP))
     await userEvent.click(await screen.findByRole('button', { name: 'Import anyway' }))
     expect(planCount()).toBe(2)
   })
 
-  it('imports silently when the stamp names the loaded data set', async () => {
+  it('says the game data may have changed when the stamp names the data set but ids are unknown', async () => {
     render(<WorkspaceMenu />)
-    await pick(planFile('same.json', undefined, { id: 'nullius' }))
-    await waitFor(() => expect(planCount()).toBe(2))
-    expect(screen.queryByTestId('import-data-set-mismatch')).not.toBeInTheDocument()
+    await pick(planFile('ghost.json', 'ghost-item', NULLIUS_STAMP))
+    const warning = await screen.findByTestId('import-unknown-ids')
+    expect(warning).toHaveTextContent('may have changed')
+    expect(warning).toHaveTextContent('game data of Nullius')
   })
 
-  it('warns about a data set mismatch even when every id exists', async () => {
+  it('asks which game for an unstamped file, and imports on the pick', async () => {
     render(<WorkspaceMenu />)
-    await pick(planFile('other.json', undefined, seablockStamp))
-    const warning = await screen.findByTestId('import-data-set-mismatch')
-    expect(warning).toHaveTextContent('Seablock (Factorio 2.0.9)')
-    expect(warning).toHaveTextContent('All its recipes')
-    expect(screen.queryByTestId('import-unknown-ids')).not.toBeInTheDocument()
+    await pick(planFile('plain.json'))
+    expect(await screen.findByRole('heading', { name: 'Which game is the plan for?' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Nullius' }))
+    await waitFor(() => expect(planCount()).toBe(2))
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+  })
+
+  it('adds nothing when the question is cancelled', async () => {
+    render(<WorkspaceMenu />)
+    await pick(planFile('plain.json'))
+    await screen.findByRole('heading', { name: 'Which game is the plan for?' })
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(planCount()).toBe(1)
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+  })
+
+  it('keeps the another-data-set hint for a picked game with unknown ids', async () => {
+    render(<WorkspaceMenu />)
+    await pick(planFile('ghost.json', 'ghost-item'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Nullius' }))
+    expect(await screen.findByTestId('import-unknown-ids')).toHaveTextContent('another data set')
+  })
+
+  it('asks which game for a stamp it does not know', async () => {
+    render(<WorkspaceMenu />)
+    await pick(planFile('old.json', undefined, { id: 'old-set' }))
+    expect(await screen.findByRole('heading', { name: 'Which game is the plan for?' })).toBeInTheDocument()
+  })
+
+  it('imports a Seablock-stamped file into Seablock without touching the loaded game data', async () => {
+    stubBundled()
+    const held = loadingImport()
+    const loadedData = (useGameDataStore.getState().status as { gameData: GameData }).gameData
+    render(<WorkspaceMenu />)
+    await pick(planFile('sea.json', undefined, seablockStamp))
+    await waitFor(() => expect(importGameDataUrl).toHaveBeenCalledWith(SERVER_DATASETS[1].url, 'kompetenz-seablock'))
+    expect(held).toEqual([loadedData])
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+    expect(usePlansStore.getState().plans.map(p => p.dataSet)).toEqual(['nullius', 'kompetenz-seablock'])
+  })
+
+  it('checks a Seablock-stamped file against Seablock and adds nothing until Import anyway', async () => {
+    stubBundled()
+    loadingImport()
+    render(<WorkspaceMenu />)
+    await pick(planFile('sea.json', 'ghost-item', seablockStamp))
+    expect(await screen.findByTestId('import-unknown-ids')).toHaveTextContent('game data of Seablock')
+    expect(screen.getByText('It will be added as a new Seablock plan.')).toBeInTheDocument()
+    expect(importGameDataUrl).not.toHaveBeenCalled()
     expect(planCount()).toBe(1)
     await userEvent.click(screen.getByRole('button', { name: 'Import anyway' }))
     expect(planCount()).toBe(2)
+    await waitFor(() => expect(importGameDataUrl).toHaveBeenCalledTimes(1))
   })
 
-  it('shows both warnings for a mismatch with unknown ids, without the generic hint', async () => {
-    render(<WorkspaceMenu />)
-    await pick(planFile('other.json', 'ghost-item', seablockStamp))
-    expect(await screen.findByTestId('import-data-set-mismatch')).toBeInTheDocument()
-    const unknown = screen.getByTestId('import-unknown-ids')
-    expect(unknown).toHaveTextContent('ghost-item')
-    expect(unknown).not.toHaveTextContent('another data set')
-  })
+  describe('with stored uploads', () => {
+    const json = JSON.stringify(makeMenuGameData())
+    const id = uploadSourceId(json, 'mine.json')
+    const stored = () => makeFakeIndexedDb({ version: 2, records: { [id]: { json, filename: 'mine.json', uploadedAt: '2026-01-01T00:00:00.000Z' } } })
 
-  it('says the game data may have changed when the stamp matches but ids are unknown', async () => {
-    render(<WorkspaceMenu />)
-    await pick(planFile('ghost.json', 'ghost-item', { id: 'nullius' }))
-    expect(await screen.findByTestId('import-unknown-ids')).toHaveTextContent('may have changed')
-    expect(screen.queryByTestId('import-data-set-mismatch')).not.toBeInTheDocument()
-  })
+    it('imports a file stamped with a stored upload into it', async () => {
+      loadingImport()
+      vi.stubGlobal('indexedDB', stored().factory)
+      render(<WorkspaceMenu />)
+      await pick(planFile('up.json', undefined, { id, name: 'mine.json' }))
+      await waitFor(() => expect(planCount()).toBe(2))
+      expect(usePlansStore.getState().plans[1].dataSet).toBe(id)
+      expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+    })
 
-  it('keeps the generic hint for an unstamped file with unknown ids', async () => {
-    render(<WorkspaceMenu />)
-    await pick(planFile('ghost.json', 'ghost-item'))
-    expect(await screen.findByTestId('import-unknown-ids')).toHaveTextContent('another data set')
+    describe('not stored', () => {
+      const upload = (file: File) => userEvent.upload(document.querySelector('input[type="file"]:not([data-plan-import-input])')!, file)
+
+      it('asks for the file, refuses another one and stores the right one', async () => {
+        const fake = makeFakeIndexedDb({ version: 2, records: {} })
+        vi.stubGlobal('indexedDB', fake.factory)
+        loadingImport()
+        render(<WorkspaceMenu />)
+        await pick(planFile('up.json', undefined, { id, name: 'mine.json' }))
+        expect(await screen.findByText(/This plan needs the game data file "mine\.json"/)).toBeInTheDocument()
+        await upload(new File([json], 'other.json'))
+        expect(await screen.findByRole('alert')).toHaveTextContent('the file you picked is called "other.json"')
+        expect(fake.records.size).toBe(0)
+        expect(planCount()).toBe(1)
+        await upload(new File([json], 'mine.json'))
+        await waitFor(() => expect(planCount()).toBe(2))
+        expect(usePlansStore.getState().plans[1].dataSet).toBe(id)
+        expect(fake.records.has(id)).toBe(true)
+      })
+
+      it('adds nothing on Cancel', async () => {
+        vi.stubGlobal('indexedDB', makeFakeIndexedDb({ version: 2, records: {} }).factory)
+        render(<WorkspaceMenu />)
+        await pick(planFile('up.json', undefined, { id, name: 'mine.json' }))
+        await screen.findByText(/This plan needs the game data file/)
+        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+        expect(planCount()).toBe(1)
+        expect(screen.queryByText(/This plan needs/)).not.toBeInTheDocument()
+      })
+
+      it('ignores a file that finishes storing after Cancel, and releases it', async () => {
+        const fake = makeFakeIndexedDb({ version: 2, records: {} })
+        vi.stubGlobal('indexedDB', fake.factory)
+        loadingImport()
+        render(<WorkspaceMenu />)
+        await pick(planFile('up.json', undefined, { id, name: 'mine.json' }))
+        await screen.findByText(/This plan needs the game data file/)
+        let release!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        const slow = new File([json], 'mine.json')
+        slow.text = async () => { await gate; return json }
+        await upload(slow)
+        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+        release()
+        await waitFor(() => expect(fake.records.has(id)).toBe(false))
+        expect(planCount()).toBe(1)
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+        expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+      })
+    })
   })
 })
 
@@ -459,13 +568,26 @@ describe('WorkspaceMenu plan import from the library', () => {
     expect(usePlansStore.getState().plans).toEqual([])
   })
 
-  it('warns when the picked game is not the one the file was exported for', async () => {
+  it('imports a Nullius-stamped file and opens it without asking', async () => {
     loaded()
     render(<WorkspaceMenu />)
-    await pick(planFile('seablock-plan.json', { id: 'kompetenz-seablock', name: 'Seablock', factorioVersion: '2.0.9' }))
-    await screen.findByRole('heading', { name: 'Which game is the plan for?' })
-    await userEvent.click(screen.getByRole('button', { name: 'Nullius' }))
-    expect(await screen.findByTestId('import-data-set-mismatch')).toBeInTheDocument()
+    await pick(planFile('stamped.json', { id: 'nullius' }))
+    await waitFor(() => expect(usePlansStore.getState().activePlanId).not.toBeNull())
+    expect(screen.queryByRole('heading', { name: 'Which game is the plan for?' })).not.toBeInTheDocument()
+    expect(usePlansStore.getState().plans[0].dataSet).toBe('nullius')
+  })
+
+  it('imports a Seablock-stamped file into Seablock', async () => {
+    loaded()
+    vi.stubGlobal('fetch', vi.fn((url: string) =>
+      Promise.resolve(String(url) === SERVER_DATASETS[1].url ? new Response(JSON.stringify(makeMenuGameData())) : new Response('', { status: 404 }))))
+    importGameDataUrl.mockImplementation(async (_url: string, id: string) => {
+      useGameDataStore.setState({ status: { type: 'loaded', gameData: makeMenuGameData(), sourceId: id } })
+    })
+    render(<WorkspaceMenu />)
+    await pick(planFile('sea.json', { id: 'kompetenz-seablock', name: 'Seablock' }))
+    await waitFor(() => expect(usePlansStore.getState()).toMatchObject({ sourceId: 'kompetenz-seablock', opening: null }))
+    expect(screen.queryByRole('heading', { name: 'Which game is the plan for?' })).not.toBeInTheDocument()
+    expect(usePlansStore.getState().plans[0].dataSet).toBe('kompetenz-seablock')
   })
 })
-

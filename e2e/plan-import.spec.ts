@@ -1,10 +1,32 @@
 import { test, expect, type Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
-import { selectDataset, exportPlan, pickPlanFile, libraryView, expectPlanOpen } from './support/appMenu'
-import { planTrigger, planNames, switchToPlan } from './support/planMenu'
+import { selectDataset, exportPlan, pickPlanFile, libraryView, expectPlanOpen, expectDataset } from './support/appMenu'
+import { planTrigger, planNames, switchToPlan, deleteActivePlan } from './support/planMenu'
+import { uploadFile, nulliusJson, withExtraMod, storedUploads } from './support/uploads'
 
 const FIXTURE = path.resolve('e2e/fixtures/block-connection.json')
+
+type PlanFile = { name: string; mimeType: string; buffer: Buffer }
+
+/** `file` with the stamp of the data set `id` (the exported file's shape); the file name is kept. */
+function stamped(file: string | PlanFile, id: string, name?: string): PlanFile {
+  const fileName = typeof file === 'string' ? path.basename(file) : file.name
+  const plan = JSON.parse(typeof file === 'string' ? fs.readFileSync(file, 'utf8') : file.buffer.toString('utf8'))
+  return { name: fileName, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...plan, dataSet: { id, ...(name ? { name } : {}) } })) }
+}
+
+/** A one-block plan with a goal for `itemId`, as an unstamped file. */
+function minimalPlan(fileName: string, itemId: string): PlanFile {
+  const plan = {
+    blocks: [{
+      id: 'min-block', name: 'Min block', goals: [{ id: 'g1', itemId, rate: 10 }], noImportItems: [],
+      rootPlan: { id: 'rp', name: 'Main', subPlans: [], nodes: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+    }],
+    activeBlockId: 'min-block',
+  }
+  return { name: fileName, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(plan)) }
+}
 
 const tab = (page: Page, name: string) => page.locator(`[data-testid="block-tab"] button[aria-label="${name}"]`)
 const tabCount = (page: Page) => page.getByTestId('block-tab')
@@ -49,7 +71,7 @@ test.describe('Plan import', () => {
   })
 
   test('imports a file as a new plan and keeps the current one', async ({ page }) => {
-    await pickPlanFile(page, FIXTURE)
+    await pickPlanFile(page, stamped(FIXTURE, 'nullius'))
     await expectPlan(page, 'block-connection')
     await expectFixtureTabs(page)
     expect(await planNames(page)).toEqual(['Plan 1', 'block-connection'])
@@ -59,7 +81,7 @@ test.describe('Plan import', () => {
   })
 
   test('an imported plan persists across a reload', async ({ page }) => {
-    await pickPlanFile(page, FIXTURE)
+    await pickPlanFile(page, stamped(FIXTURE, 'nullius'))
     await expectPlan(page, 'block-connection')
 
     await page.reload()
@@ -88,7 +110,7 @@ test.describe('Plan import', () => {
     const oxygen = 'nullius-oxygen'
     plan.blocks[0].itemSourcing = { [oxygen]: 'byproducts-first' }
     plan.blocks[0].noImportItems = [oxygen]
-    await pickPlanFile(page, { name: 'old-pair.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(plan)) })
+    await pickPlanFile(page, stamped({ name: 'old-pair.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(plan)) }, 'nullius'))
     await expectPlan(page, 'old-pair')
 
     const download = await exportPlan(page)
@@ -99,23 +121,52 @@ test.describe('Plan import', () => {
     expect(acid.noImportItems).toBeUndefined()
   })
 
-  test('a plan exported for another data set warns about the mismatch', async ({ page }) => {
-    const download = await exportPlan(page)
-    const exportedName = download.suggestedFilename()
-    const buffer = fs.readFileSync((await download.path())!)
-    await selectDataset(page, 'Seablock')
-
-    const file = { name: exportedName, mimeType: 'application/json', buffer }
+  test('a Seablock-stamped file imports into Seablock while a Nullius plan is open', async ({ page }) => {
+    const file = stamped(minimalPlan('sea-plan.json', 'iron-plate'), 'kompetenz-seablock', 'Seablock')
     await pickPlanFile(page, file)
-    const warning = page.getByTestId('import-data-set-mismatch')
-    await expect(warning).toContainText('Nullius')
+    await expectPlanOpen(page)
+    await expectPlan(page, 'sea-plan')
+    await expectDataset(page, 'Seablock')
+    expect(await planNames(page)).toEqual(['Plan 1', 'sea-plan'])
+    await expect(page.getByRole('button', { name: 'Import anyway' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: /^Import "/ })).toHaveCount(0)
+
+    await switchToPlan(page, 'Plan 1')
+    await expectDataset(page, 'Nullius')
+    await expectPlanOne(page)
+  })
+
+  test("unknown ids are checked against the plan's own data set", async ({ page }) => {
+    const file = stamped(minimalPlan('sea-ghost.json', 'nullius-iron-plate'), 'kompetenz-seablock', 'Seablock')
+    await pickPlanFile(page, file)
+    const warning = page.getByTestId('import-unknown-ids')
+    await expect(warning).toContainText('nullius-iron-plate')
     await expect(warning).toContainText('Seablock')
     await page.getByRole('button', { name: 'Cancel' }).click()
-    expect(await planNames(page)).toEqual(['Plan 1', 'Plan 2'])
+    await expectPlanOne(page)
+    await expectDataset(page, 'Nullius')
 
     await pickPlanFile(page, file)
     await page.getByRole('button', { name: 'Import anyway' }).click()
-    await expectPlan(page, exportedName.replace(/\.json$/, ''))
+    await expectPlanOpen(page)
+    await expectPlan(page, 'sea-ghost')
+    await expectDataset(page, 'Seablock')
+  })
+
+  test('an unstamped file asks which game', async ({ page }) => {
+    const group = () => page.getByRole('group', { name: 'Game data sets' })
+    await pickPlanFile(page, minimalPlan('plain-sea.json', 'nullius-iron-plate'))
+    await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeVisible()
+    await group().getByRole('button', { name: 'Seablock', exact: true }).click()
+    await expect(page.getByTestId('import-unknown-ids')).toContainText('another data set')
+    await page.getByRole('button', { name: 'Import anyway' }).click()
+    await expectPlan(page, 'plain-sea')
+    await expectDataset(page, 'Seablock')
+
+    await pickPlanFile(page, minimalPlan('plain-nul.json', 'iron-plate'))
+    await group().getByRole('button', { name: 'Nullius', exact: true }).click()
+    await expectPlan(page, 'plain-nul')
+    await expectDataset(page, 'Nullius')
   })
 
   test('an invalid file leaves the plans intact', async ({ page }) => {
@@ -144,7 +195,7 @@ test.describe('Plan import', () => {
       }],
       activeBlockId: 'ghost-block',
     }
-    const ghost = { name: 'ghost.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(plan)) }
+    const ghost = stamped({ name: 'ghost.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(plan)) }, 'nullius')
 
     await pickPlanFile(page, ghost)
     await expect(page.getByTestId('import-unknown-ids')).toContainText('does-not-exist')
@@ -160,17 +211,17 @@ test.describe('Plan import', () => {
   })
 
   test('the same file can be imported twice in a row', async ({ page }) => {
-    await pickPlanFile(page, FIXTURE)
+    await pickPlanFile(page, stamped(FIXTURE, 'nullius'))
     await expectPlan(page, 'block-connection')
-    await pickPlanFile(page, FIXTURE)
+    await pickPlanFile(page, stamped(FIXTURE, 'nullius'))
     await expect.poll(() => planNames(page)).toEqual(['Plan 1', 'block-connection', 'block-connection'])
   })
 })
 
 test.describe('Plan import from the library', () => {
-  const stamped = (id: string, name: string) => {
-    const plan = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'))
-    return { name: 'library-plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...plan, dataSet: { id, name, factorioVersion: '2.0.0' } })) }
+  const planFile = (id?: string) => {
+    const file = { name: 'library-plan.json', mimeType: 'application/json', buffer: fs.readFileSync(FIXTURE) }
+    return id ? stamped(file, id, id === 'nullius' ? 'Nullius' : 'Seablock') : file
   }
 
   test.beforeEach(async ({ page }) => {
@@ -180,55 +231,110 @@ test.describe('Plan import from the library', () => {
     await expect(libraryView(page)).toBeVisible()
   })
 
-  /** Click the library's Import plan… and hand the chooser `file`. */
-  async function importFromLibrary(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
+  /** Click the library's Import plan… and hand the chooser `file`; with `expectQuestion` wait for the game question. */
+  async function importFromLibrary(page: Page, file: PlanFile, opts: { expectQuestion: boolean }) {
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       libraryView(page).getByRole('button', { name: 'Import plan…', exact: true }).click(),
     ])
     await chooser.setFiles(file)
-    await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeVisible()
+    if (opts.expectQuestion) await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeVisible()
   }
 
-  test('asks which game the plan is for, loads it, and opens the plan named after the file', async ({ page }) => {
-    await importFromLibrary(page, stamped('nullius', 'Nullius'))
+  test('asks which game an unstamped plan is for, loads it, and opens the plan named after the file', async ({ page }) => {
+    await importFromLibrary(page, planFile(), { expectQuestion: true })
     await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Nullius', exact: true }).click()
     await expectPlanOpen(page)
     await expectPlan(page, 'library-plan')
     await expectFixtureTabs(page)
-    await expect(page.getByTestId('import-data-set-mismatch')).toHaveCount(0)
   })
 
-  test('warns when the game picked is not the one the file was exported for', async ({ page }) => {
-    await importFromLibrary(page, stamped('nullius', 'Nullius'))
-    await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Seablock', exact: true }).click()
-    const warning = page.getByTestId('import-data-set-mismatch')
-    await expect(warning).toContainText('Nullius')
-    await expect(warning).toContainText('Seablock')
-    await page.getByRole('button', { name: 'Cancel' }).click()
-    await expect(libraryView(page)).toBeVisible()
-    await expect(page.getByTestId('plan-row')).toHaveCount(0)
+  test('a Nullius-stamped file imports straight into Nullius with no question', async ({ page }) => {
+    await importFromLibrary(page, planFile('nullius'), { expectQuestion: false })
+    await expectPlanOpen(page)
+    await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toHaveCount(0)
+    await expectPlan(page, 'library-plan')
+    await expectFixtureTabs(page)
+    await expectDataset(page, 'Nullius')
+  })
+
+  test('a Seablock-stamped file imports into Seablock', async ({ page }) => {
+    await importFromLibrary(page, stamped(minimalPlan('sea-library.json', 'iron-plate'), 'kompetenz-seablock', 'Seablock'), { expectQuestion: false })
+    await expectPlanOpen(page)
+    await expectPlan(page, 'sea-library')
+    await expectDataset(page, 'Seablock')
   })
 
   test('Cancel on the game question imports nothing', async ({ page }) => {
-    await importFromLibrary(page, stamped('nullius', 'Nullius'))
+    await importFromLibrary(page, planFile(), { expectQuestion: true })
     await page.getByRole('button', { name: 'Cancel' }).click()
     await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeHidden()
     await expect(page.getByTestId('plan-library-empty')).toBeVisible()
   })
 
   test('Cancel while the game data loads imports nothing', async ({ page }) => {
-    await page.route('**/data/seablock/**', async route => {
+    await page.route('**/data/kompetenz-seablock/game-data.json', async route => {
       await new Promise(r => setTimeout(r, 1500))
       await route.continue()
     })
-    await importFromLibrary(page, stamped('nullius', 'Nullius'))
+    await importFromLibrary(page, planFile(), { expectQuestion: true })
     await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Seablock', exact: true }).click()
+    await expect(page.getByRole('status')).toContainText('Reading the game data')
     await page.getByRole('button', { name: 'Cancel' }).click()
-    await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeHidden()
+    await expect(page.getByRole('status')).toBeHidden()
     await page.waitForTimeout(2500)
     await expect(libraryView(page)).toBeVisible()
     await expect(page.getByTestId('plan-row')).toHaveCount(0)
   })
 })
 
+test.describe('Plan import with uploaded game data', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('./')
+    await page.evaluate(() => localStorage.clear())
+    await page.reload()
+    await expect(libraryView(page)).toBeVisible()
+  })
+
+  const fileInput = (page: Page) => page.locator('input[type="file"][accept=".json"]')
+
+  test('a stamp naming an upload that is not stored asks for the file', async ({ page }) => {
+    await uploadFile(page, 'mine.json', nulliusJson())
+    const download = await exportPlan(page)
+    const exported = { name: 'mine-plan.json', mimeType: 'application/json', buffer: fs.readFileSync((await download.path())!) }
+    await deleteActivePlan(page)
+    await expect(libraryView(page)).toBeVisible()
+    await expect.poll(async () => (await storedUploads(page)).length).toBe(0)
+
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      libraryView(page).getByRole('button', { name: 'Import plan…', exact: true }).click(),
+    ])
+    await chooser.setFiles(exported)
+    await expect(page.getByText('needs the game data file "mine.json"')).toBeVisible()
+
+    await fileInput(page).setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(nulliusJson()) })
+    await expect(page.getByRole('alert')).toContainText('the file you picked is called "other.json"')
+    await fileInput(page).setInputFiles({ name: 'mine.json', mimeType: 'application/json', buffer: Buffer.from(withExtraMod(nulliusJson(), 'extra-mod')) })
+    await expect(page.getByRole('alert')).toContainText('has a different mod set')
+    expect(await storedUploads(page)).toEqual([])
+
+    await fileInput(page).setInputFiles({ name: 'mine.json', mimeType: 'application/json', buffer: Buffer.from(nulliusJson()) })
+    await expectPlanOpen(page)
+    await expectPlan(page, 'mine-plan')
+    expect(await storedUploads(page)).toHaveLength(1)
+  })
+
+  test('a stamp naming a stored upload imports into it', async ({ page }) => {
+    await uploadFile(page, 'mine.json', nulliusJson())
+    const download = await exportPlan(page)
+    const exported = { name: 'mine-plan.json', mimeType: 'application/json', buffer: fs.readFileSync((await download.path())!) }
+    await selectDataset(page, 'Nullius')
+    await expectDataset(page, 'Nullius')
+
+    await pickPlanFile(page, exported)
+    await expectPlanOpen(page)
+    await expectPlan(page, 'mine-plan')
+    await expectDataset(page, 'mine.json')
+  })
+})

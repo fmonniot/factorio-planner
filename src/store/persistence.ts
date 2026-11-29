@@ -3,7 +3,7 @@ import { useGameDataStore } from './gameDataStore'
 import { usePlansStore } from './plansStore'
 import { parseAppState, parsePlanIndex, parseLegacyPlanIndex, parsePlanDataSetStamp, AppStateLoadError } from '../data/loader'
 import {
-  planKey, parseLegacyPlanStorageKey, normalizeDatasetId, isCustomSourceId, isSameDataSet, customSourceId,
+  planKey, parseLegacyPlanStorageKey, normalizeDatasetId, isCustomSourceId, customSourceId,
   CORRUPT_SUFFIX,
   PLAN_KEY_PREFIX, PLAN_LIST_KEY, GAME_DATA_SOURCE_KEY,
 } from './sourceId'
@@ -89,17 +89,6 @@ export function makeDataSetStamp(sourceId: string, name: string, factorioVersion
   return { id: normalizeDatasetId(sourceId), name, ...(factorioVersion === undefined ? {} : { factorioVersion }) }
 }
 
-/**
- * The import warning for a plan stamped for another data set than the loaded one. When both names read alike
- * (two uploads of one file name with different mod sets) the loaded one is told apart.
- */
-export function dataSetMismatchMessage(stamp: PlanDataSetStamp, loadedName: string, loadedVersion: string): string {
-  const exportedName = stamp.name ?? stamp.id
-  const exported = `${exportedName}${stamp.factorioVersion ? ` (Factorio ${stamp.factorioVersion})` : ''}`
-  const loaded = loadedName === exportedName ? `${loadedName} (a different mod set)` : loadedName
-  return `This plan was exported for ${exported}; the loaded game data is ${loaded} (Factorio ${loadedVersion}).`
-}
-
 /** The exported file: the app state plus the data set it was made for. */
 export function exportPlanJson(appState: AppState, dataSet: PlanDataSetStamp): string {
   return JSON.stringify({ ...appState, dataSet }, null, 2)
@@ -175,7 +164,7 @@ function parseRawAppState(raw: string, malformedPrefix: string): ParseRawResult 
 // Import
 // ---------------------------------------------------------------------------
 
-/** Recipe ids (game-recipe nodes) and product item ids that the loaded game data does not define, deduped, in first-seen order. */
+/** Recipe ids (game-recipe nodes) and product item ids that `gameData` does not define, deduped, in first-seen order. */
 export function findUnknownPlanIds(appState: AppState, gameData: GameData): string[] {
   const unknown = new Set<string>()
   for (const block of appState.blocks) {
@@ -218,16 +207,14 @@ function findDuplicateId(appState: AppState): string | null {
 }
 
 export type PlanImportCheck =
-  | { type: 'ok'; appState: AppState; unknownIds: string[]; sourceId: string; stamp: PlanDataSetStamp | null; dataSetMismatch: boolean }
+  | { type: 'ok'; appState: AppState; stamp: PlanDataSetStamp | null }
   | { type: 'error'; message: string }
 
 /**
- * Parse and validate an exported plan file against the loaded game data
- * (`sourceId` identifies it; `importPlanAsNew` refuses if it changed meanwhile).
- * `stamp` is the data set the file was exported for (null for older files) and
- * `dataSetMismatch` whether it differs from `sourceId`. Never touches the store.
+ * Parse and validate an exported plan file. `stamp` is the data set the file was exported for (null for
+ * older files or an unusable stamp). Needs no game data and never touches a store.
  */
-export function checkPlanImport(json: string, gameData: GameData, sourceId: string): PlanImportCheck {
+export function checkPlanImport(json: string): PlanImportCheck {
   const result = parseRawAppState(json, 'Not a valid JSON file')
   if (result.type === 'error') return result
   let appState = result.appState
@@ -237,15 +224,7 @@ export function checkPlanImport(json: string, gameData: GameData, sourceId: stri
   if (!appState.blocks.some(b => b.id === appState.activeBlockId)) {
     appState = { ...appState, activeBlockId: appState.blocks[0].id }
   }
-  const stamp = parsePlanDataSetStamp(result.raw)
-  return {
-    type: 'ok',
-    appState,
-    unknownIds: findUnknownPlanIds(appState, gameData),
-    sourceId,
-    stamp,
-    dataSetMismatch: stamp !== null && !isSameDataSet(stamp.id, sourceId),
-  }
+  return { type: 'ok', appState, stamp: parsePlanDataSetStamp(result.raw) }
 }
 
 
@@ -1012,42 +991,9 @@ export function exportStoredPlan(planId: string, knownVersion?: string): ExportS
   return { type: 'ok', json: exportPlanJson(appState, makeDataSetStamp(entry.dataSet, dataSetName(entry.dataSet), version)), fileName }
 }
 
-export type LoadForImportResult =
-  | { type: 'loaded' }
-  | { type: 'failed'; message: string }
-
-/** Library only: load the data set a plan file is imported into. */
-export async function loadDataSetForImport(dataSet: string, opts: { reload?: boolean } = {}): Promise<LoadForImportResult> {
-  const { activePlanId, opening } = usePlansStore.getState()
-  if (activePlanId !== null || opening !== null) return { type: 'failed', message: 'Open the plan library first.' }
-  const id = normalizeDatasetId(dataSet)
-  const status = useGameDataStore.getState().status
-  if (status.type === 'loaded' && normalizeDatasetId(status.sourceId) === id && !opts.reload) return { type: 'loaded' }
-  const seq = ++openSeq
-  const r = await loadDataSet(id, seq)
-  if (r.type === 'loaded') return { type: 'loaded' }
-  if (r.type === 'superseded') return { type: 'failed', message: 'Another plan opened meanwhile.' }
-  if (r.type === 'missing-upload') return { type: 'failed', message: 'That game data file is not stored in this browser.' }
-  return { type: 'failed', message: r.message }
-}
-
 // ---------------------------------------------------------------------------
 // Plan actions
 // ---------------------------------------------------------------------------
-
-/**
- * Error unless game data is loaded and no plan is being opened, and (when
- * given) `sourceId` is the data set the caller's input was checked against.
- * Only `importPlanAsNew` uses it.
- */
-function guardActive(sourceId?: string): LoadAppStateResult | null {
-  const status = useGameDataStore.getState().status
-  if (status.type !== 'loaded' || usePlansStore.getState().opening !== null) return { type: 'error', message: 'Load game data first.' }
-  if (sourceId !== undefined && normalizeDatasetId(sourceId) !== normalizeDatasetId(status.sourceId)) {
-    return { type: 'error', message: 'The loaded game data changed; pick the file again.' }
-  }
-  return null
-}
 
 /** Error unless a plan is open and not being replaced. */
 function guardOpenPlan(): LoadAppStateResult | null {
@@ -1201,41 +1147,28 @@ export function deletePlan(planId: string): LoadAppStateResult {
 }
 
 /**
- * Add an imported plan, named after `fileName` (or "Plan N"), and open it.
- * `sourceId` is the data set the plan was checked against. In the editor the
- * previously open plan is saved and left untouched; from the library the plan
- * is stored first, then listed, then opened. Ids are regenerated.
+ * Add an imported plan, named after `fileName` (or "Plan N"), for the data set `dataSet`, and open it. Works from
+ * the editor and the library: the open plan is saved and left untouched, the plan's body is stored first, then
+ * listed with its own data set, then opened (which loads that data set when it is not the loaded one). Nothing
+ * about the loaded game data is checked. Ids are regenerated. `reload` loads the data set even when it is the
+ * loaded one (a file this import just stored again).
  */
-export function importPlanAsNew(appState: AppState, sourceId: string, fileName: string): LoadAppStateResult {
-  const blocked = guardActive(sourceId)
-  if (blocked) return blocked
-  const before = usePlansStore.getState().activePlanId
-  if (before === null) return importIntoLibrary(appState, fileName)
+export function importPlanAsNew(appState: AppState, dataSet: string, fileName: string, opts: { reload?: boolean } = {}): LoadAppStateResult {
+  const id = normalizeDatasetId(dataSet)
+  if (!isKnownDataSet(id)) return { type: 'error', message: 'Unknown game data.' }
   saveAppState()
   const index = currentIndex()
-  if ('type' in index || index.activePlanId !== before) return GONE
-  const { plans, sourceId: loaded, storedLast } = index
-  const entry = freshEntry(planNameFromFileName(fileName) || nextPlanName(plans), loaded)
-  commitIndex([...plans, entry], entry.id, true, storedLast)
-  useBlockStore.getState().setAppState(clonePlan(appState))
-  return { type: 'ok' }
-}
-
-function importIntoLibrary(appState: AppState, fileName: string): LoadAppStateResult {
-  const index = currentIndex()
   if ('type' in index) return index
-  const { plans, storedLast } = index
-  const status = useGameDataStore.getState().status
-  if (status.type !== 'loaded') return { type: 'error', message: 'Load game data first.' }
-  const entry = freshEntry(planNameFromFileName(fileName) || nextPlanName(plans), normalizeDatasetId(status.sourceId))
+  const { plans, activePlanId, storedLast } = index
+  const entry = freshEntry(planNameFromFileName(fileName) || nextPlanName(plans), id)
   // The body goes first: a failure between the two writes must not list a plan with no body.
   try {
     localStorage.setItem(planKey(entry.id), JSON.stringify(clonePlan(appState)))
   } catch {
     return { type: 'error', message: 'Could not store the plan.' }
   }
-  commitIndex([...plans, entry], null, false, storedLast)
-  void openPlan(entry.id, { saveCurrent: false })
+  commitIndex([...plans, entry], activePlanId, false, storedLast)
+  void openPlan(entry.id, { saveCurrent: false, reload: opts.reload })
   return { type: 'ok' }
 }
 
