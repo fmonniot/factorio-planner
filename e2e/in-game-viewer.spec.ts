@@ -485,9 +485,10 @@ test.describe('In-game viewer errors', () => {
   })
 
   test('a plan above the size limit is announced, not sent, and the player is told', async ({ page }) => {
-    // Block names go into the snapshot, so two long names make a snapshot above 8,000,000 bytes.
+    // Block names go into the snapshot, so two long names make a snapshot above 8,000,000 bytes. The characters take
+    // three bytes each in the snapshot but one in the stored plan, which the import must fit in local storage.
     const plan = JSON.parse(readFileSync(FIXTURE, 'utf8')) as { blocks: { name: string }[] }
-    for (const block of plan.blocks) block.name = 'x'.repeat(4_200_000)
+    for (const block of plan.blocks) block.name = '€'.repeat(1_400_000)
     await page.goto('./')
     await selectDataset(page, 'Nullius')
 
@@ -497,7 +498,7 @@ test.describe('In-game viewer errors', () => {
     await page.keyboard.press('Escape')
     bridge.clear()
 
-    await pickPlanFile(page, { name: 'huge.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(plan)) })
+    await pickPlanFile(page, { name: 'huge.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...plan, dataSet: { id: 'nullius' } })) })
     await expect.poll(() => bridge.announces().length, { timeout: 20_000 }).toBeGreaterThan(0)
     const dialog = await openViewer(page)
     await expect(dialog.getByTestId('viewer-notice')).toContainText('too large for the in-game viewer')

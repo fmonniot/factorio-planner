@@ -176,8 +176,7 @@ the actions in `persistence.ts`.
 `PlanLibrary.tsx` (`factory/`, `data-testid="plan-library"`) is the screen while no plan is open. It
 lists every plan of the whole list, in list order, and works on the stored plans: it never needs game
 data, and nothing in it reads or writes the open plan's block store. The header has **New plan**
-(the New plan dialog) and **Import plan…** (the file picker of the [import](#export-and-import-plan);
-because no plan is open yet, the file is not checked until the player says which game it is for).
+(the New plan dialog) and **Import plan…** (the file picker of the [import](#export-and-import-plan)).
 An empty list shows only a sentence ("A plan is one factory for one game: ...") and the two buttons.
 
 Each row (`data-testid="plan-row"`) shows an **Open** button carrying the plan's name (accessible name
@@ -680,49 +679,50 @@ id without trailing slashes (`nullius`, `kompetenz-seablock`, or `custom:<filena
 fingerprint>` for an upload), `name` the bundled label ("Nullius", "Seablock") or the uploaded file name
 without the fingerprint, and `factorioVersion` the loaded data's Factorio version (for an export from a
 [library](#plan-library) row of a data set that is not loaded: the bundled set's `info.json` version when known, else
-omitted). Import compares the
-stamp's `id` with the loaded data set (`isSameDataSet`, `src/store/sourceId.ts`): bundled ids must be
-equal; two uploads match when their fingerprints are equal, whatever the file name; a bundled id never
-matches an upload, so a bundled data set and an upload of the same files count as different. Only the
-id is compared: the fingerprint covers mod names and versions, while `factorioVersion` is shown in the warning
-but never compared, so two data sets with equal mods count as the same. A file without a stamp (or with a
-malformed one) skips the mismatch check, and its unknown-ids paragraph ends with "The plan may have been made for another data set."
+omitted). The stamp routes the import: a
+bundled id (after dropping trailing slashes) names that bundled set, an upload's id names a stored upload by its exact
+id (file name and mod set fingerprint: the same fingerprint under another file name counts as not stored, as on the
+missing-upload screen), and an upload id that is not stored names a file the browser lacks. The stamp is advisory and
+optional: a file without one, with a malformed one, with an id that is neither bundled nor an upload, or with an upload
+id that has no fingerprint, asks which game it is for.
 
 The **Import plan…** item of the menu and the library's button (`usePlanImport`, `usePlanImport.tsx`) load such a file
-back **as a new plan**; the current plan is kept. They are disabled only while a plan opens. With a plan open, the file is
-checked against the loaded data set. From the library no data set is loaded for the file yet, so after the file is picked
-a dialog asks "Which game is the plan for?" (`DataSetChoice`, **Cancel**), loads that data set
-(`loadDataSetForImport`) and then runs the check below; a pick that differs from the file's stamp gets the
-`import-data-set-mismatch` warning like any mismatch. **Cancel** (or Escape) while that data loads drops the import: the late result is ignored. An uploaded game data file stored for the import is released when the dialog closes without a plan using it. A later phase replaces the question with the stamp's own game. Importing has two phases. First `checkPlanImport` (`src/store/persistence.ts`) parses and
-validates the file without touching the store: malformed JSON, a schema failure, a plan with no blocks
-("The plan contains no blocks.") or a duplicated block, sub-plan or node id (ids must be unique per
-block; e.g. `Duplicate block id "b1".`) opens an error dialog; an `activeBlockId` that matches no block
-falls back to the first block. A valid file whose recipes and goal items the loaded game data all defines,
-and whose stamp (if any) names the loaded data set, is imported straight away, with no confirmation,
-since nothing is overwritten. Otherwise a warning dialog opens with up to two paragraphs; **Cancel**
-drops the file, **Import anyway** continues.
+back **as a new plan**; the current plan is kept. They are disabled only while a plan opens, and work the same from the
+editor and the library. The file is parsed first (`checkPlanImport`, `src/store/persistence.ts`, which needs no game data
+and touches no store): malformed JSON, a schema failure, a plan with no blocks ("The plan contains no blocks.") or a
+duplicated block, sub-plan or node id (ids must be unique per block; e.g. `Duplicate block id "b1".`) opens an error
+dialog; an `activeBlockId` that matches no block falls back to the first block. Then `routePlanStamp`
+(`src/store/planImport.ts`) routes the stamp, behind a **Reading the game data…** dialog (`role="status"`, **Cancel**):
 
-- `import-data-set-mismatch`, when the stamp names another data set: "This plan was exported for
-  <name> (Factorio <version>); the loaded game data is <name> (Factorio <version>)." (the stamp's
-  version part is left out when it has none), followed by "All its recipes and goal items exist in the
-  loaded game data." when no id is unknown. When both names are equal (two uploads of one file name with
-  different mod sets) the loaded name is followed by "(a different mod set)" (`dataSetMismatchMessage`,
-  `src/store/persistence.ts`).
-- `import-unknown-ids`, when the file refers to recipes or goal items the loaded game data does not
-  define: it lists the first few ids and says they cannot be produced (unknown recipes do nothing,
-  unknown goals stay unsatisfiable, so a plan made for another data set looks mostly empty). It ends with
-  "The plan may have been made for another data set." for an unstamped file, "The game data may have
-  changed since the plan was exported." when the stamp matches, and nothing extra when the stamp
-  mismatches (the other paragraph already says so).
+- A bundled set, or a stored upload: no question. The plan's data set is read into a scratch value (`readDataSet`; the
+  loaded game data is reused when it is that data set) and nothing loaded changes until the plan opens, so a plan of
+  another game imports silently with only the loading screen as a sign.
+- An upload that is not stored: a dialog with the missing-upload screen's text and **Upload file…** (`UploadFilePrompt`,
+  which `OpeningScreen` shares). A file is accepted only when its source id equals the stamp's exactly; it is then stored,
+  the check runs and the import follows. A refused file shows the reason (`uploadMismatchReason`) in the dialog and
+  stores nothing. **Cancel** adds nothing.
+- No usable stamp: "Which game is the plan for?" (`DataSetChoice`, **Cancel**); the pick, a stored upload or a freshly
+  uploaded file, is the plan's data set.
 
-Both paths call `importPlanAsNew` with the source id of the data set the file was checked against; it
-refuses with "The loaded game data changed; pick the file again." if another data set is loaded (or
-shown) by then, and with "Load game data first." while none is. Otherwise it saves the current plan,
-adds a plan named after the file without its last extension (`block-connection.json` becomes
-"block-connection", trimmed, cut to 60 characters; an empty result falls back to "Plan N"), makes it
-active (from the library the body is stored first, then the plan is listed and opened), gives all its ids fresh values (as in Duplicate, so importing the same file twice shares nothing)
-and clears the undo history; autosave persists it. The file input is created on each click, attached
-(hidden) to the page only while the pick is in flight, and removed on selection or cancel.
+The check (`checkPlanAgainstDataSet`) lists the recipes and goal items the plan's own data set does not define. A plan
+that all its ids exist in is imported straight away, with no confirmation, since nothing is overwritten. Otherwise a
+warning dialog opens; **Cancel** drops the file, **Import anyway** continues. `import-unknown-ids` lists the first few
+ids and says they are not in the game data of <data set name> and cannot be produced (unknown recipes do nothing,
+unknown goals stay unsatisfiable, so a plan made for another data set looks mostly empty). It ends with "The plan may
+have been made for another data set." when the player picked the game, and "The game data may have changed since the
+plan was exported." when the stamp named it. The dialog also says "It will be added as a new <data set name> plan.".
+
+**Cancel** or Escape in any of these dialogs drops the import and a late result is ignored. An uploaded game data file
+stored for the import is released when the dialog closes without a plan using it. An error (an unreadable data set, an
+IndexedDB that cannot be opened) shows in an error dialog with its message.
+
+The import calls `importPlanAsNew(appState, dataSet, fileName, { reload? })`: it saves the open plan (nothing in the
+library), adds a plan of that data set named after the file without its last extension (`block-connection.json` becomes
+"block-connection", trimmed, cut to 60 characters; an empty result falls back to "Plan N"), writes the body with fresh
+ids (as in Duplicate, so importing the same file twice shares nothing) and then the list entry (a plan the browser's storage refuses, for being too large, is not imported: "Could not store the plan."), and opens it with
+`openPlan`, which loads the plan's data set when it is not the loaded one (`reload` for a file this import just stored).
+The undo history is cleared; autosave persists the plan. The file input is created on each click, attached (hidden) to
+the page only while the pick is in flight, and removed on selection or cancel.
 
 ### Game data set
 
@@ -752,7 +752,8 @@ plan that is already open does nothing (the undo history stays). The screens (`O
   only when its source id equals the plan's exactly (file name and mod set), then it is stored and the plan opens
   with it. Otherwise nothing is stored and the reason shows: `This plan was made with "a.json"; the file you picked
   is called "b.json".`, or `"a.json" has a different mod set than the file this plan was made with.`, or the
-  load error of an unreadable file.
+  load error of an unreadable file. The prompt is `UploadFilePrompt` (`UploadFilePrompt.tsx`), which the import's
+  needs-file dialog shares; `storeNeededUpload` (`uploadStore.ts`) is the check and the store.
 - **Unknown game** (a plan with no data set: an oldest-layout plan with no stored choice, or one rebuilt from an
   unreadable list): "Which game is this plan for?" and `DataSetChoice`; the pick is stamped on the plan and opens it.
 
@@ -764,7 +765,7 @@ carry an **All plans** button (`openLibrary`) beside their other actions, so a p
 player; the loading screen has none.
 
 **`DataSetChoice`** (`DataSetChoice.tsx`) is the list of games shared by the New plan dialog, the unknown-game screen
-and the library's import question: one full-width button per bundled data set (`aria-label` is its label, with the
+and the import question (editor and library): one full-width button per bundled data set (`aria-label` is its label, with the
 version of the mod the data set is named after and a line "Factorio <version> · N mods · N recipes", read from its
 `info.json` through `useDataSetInfos`; mods are the `modSet` entries other than `base`, `elevated-rails`, `quality`
 and `space-age`, recipes the non-hidden ones; one whose info cannot be read is listed without), one per stored

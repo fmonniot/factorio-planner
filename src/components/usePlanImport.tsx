@@ -1,35 +1,40 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useGameDataStore } from '../store/gameDataStore'
-import { usePlansStore } from '../store/plansStore'
-import { checkPlanImport, importPlanAsNew, loadDataSetForImport, dataSetMismatchMessage, releaseUnusedUpload } from '../store/persistence'
-import type { AppState, PlanDataSetStamp } from '../data/types'
+import { checkPlanImport, importPlanAsNew, releaseUnusedUpload } from '../store/persistence'
+import { routePlanStamp, checkPlanAgainstDataSet } from '../store/planImport'
+import type { AppState } from '../data/types'
 import { dataSetName } from '../store/dataSets'
 import { Modal } from './Modal'
 import { DataSetChoice } from './DataSetChoice'
+import { UploadFilePrompt } from './UploadFilePrompt'
 
 type ImportDialog =
   | null
+  /** Reading the plan's data set. */
+  | { kind: 'checking'; fileName: string }
+  /** The file does not say which game it is for. */
+  | { kind: 'choose-game'; fileName: string; appState: AppState }
+  /** The file names an upload this browser does not have. */
+  | { kind: 'needs-file'; fileName: string; appState: AppState; dataSet: string }
   | {
-    kind: 'warning'; fileName: string; appState: AppState; unknownIds: string[]; sourceId: string
-    /** The file's stamp: none, naming the loaded data set, or naming another one. */
-    stamp: { kind: 'none' } | { kind: 'match' } | { kind: 'mismatch'; stamp: PlanDataSetStamp }
-    loadedName: string; loadedVersion: string
+    kind: 'warning'; fileName: string; appState: AppState; dataSet: string; unknownIds: string[]
+    /** Whether the data set came from the file's stamp or from the player's pick. */
+    origin: 'stamp' | 'picked'
+    /** The data set's file was stored by this import, so the loaded copy may be stale. */
+    fresh: boolean
   }
   | { kind: 'error'; fileName: string; message: string }
-  /** Library only: which game the picked file is imported into, asked before it is checked. */
-  | { kind: 'choose-game'; fileName: string; json: string }
 
 /**
  * The import flow: `startImport` opens the file picker, `dialog` is the
- * warning / error modal. The pick is async, so the owner must stay mounted
- * after the menu closes for the dialog to appear.
+ * checking / question / warning / error modal. The pick is async, so the owner must stay mounted
+ * after the menu closes for the dialog to appear. The file's stamp picks the data set; nothing
+ * loaded changes until the imported plan opens.
  */
 export function usePlanImport(): { startImport: () => void; dialog: ReactNode } {
   const [dialog, setDialog] = useState<ImportDialog>(null)
-  const [busy, setBusy] = useState(false)
   // Cancel (or Escape) while the data loads closes the dialog; the late result must not act on what is shown by then.
   const mounted = useRef(true)
-  // Bumped by every `go` and by `close`: a load result that finds another value belongs to a dialog that is gone.
+  // Bumped by every step and by `close`: a result that finds another value belongs to a dialog that is gone.
   const token = useRef(0)
   // An uploaded game data file stored for this import; released when the dialog closes without a plan using it.
   const pendingUpload = useRef<string | null>(null)
@@ -39,47 +44,46 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
   }, [])
 
   async function handleFile(file: File) {
+    const fileName = file.name
     let json: string
     try {
       json = await file.text()
     } catch {
-      setDialog({ kind: 'error', fileName: file.name, message: 'Could not read the file.' })
+      setDialog({ kind: 'error', fileName, message: 'Could not read the file.' })
       return
     }
-    // Without an open plan nothing says which game the file is for yet (phase 5 reads the stamp): ask first.
-    if (usePlansStore.getState().activePlanId === null) {
-      setDialog({ kind: 'choose-game', fileName: file.name, json })
+    const parsed = checkPlanImport(json)
+    if (parsed.type === 'error') {
+      setDialog({ kind: 'error', fileName, message: parsed.message })
       return
     }
-    proceed(json, file.name)
+    const mine = ++token.current
+    setDialog({ kind: 'checking', fileName })
+    const route = await routePlanStamp(parsed.stamp)
+    if (!mounted.current || token.current !== mine) return
+    switch (route.type) {
+      case 'error': setDialog({ kind: 'error', fileName, message: route.message }); break
+      case 'ask': setDialog({ kind: 'choose-game', fileName, appState: parsed.appState }); break
+      case 'missing-upload': setDialog({ kind: 'needs-file', fileName, appState: parsed.appState, dataSet: route.dataSet }); break
+      case 'data-set': void run(parsed.appState, fileName, route.dataSet, 'stamp', false); break
+    }
   }
 
-  /** Check the file against the loaded game data, then import it or ask about what looks off. */
-  function proceed(json: string, fileName: string) {
-    const current = useGameDataStore.getState().status
-    if (current.type !== 'loaded') {
-      setDialog({ kind: 'error', fileName, message: 'Load game data before importing a plan.' })
-      return
-    }
-    const check = checkPlanImport(json, current.gameData, current.sourceId)
-    if (check.type === 'error') {
-      setDialog({ kind: 'error', fileName, message: check.message })
-    } else if (check.unknownIds.length === 0 && !check.dataSetMismatch) {
-      // Nothing is overwritten and nothing looks off: no need to ask.
-      const result = importPlanAsNew(check.appState, check.sourceId, fileName)
-      if (result.type === 'error') setDialog({ kind: 'error', fileName, message: result.message })
-    } else {
-      setDialog({
-        kind: 'warning',
-        fileName,
-        appState: check.appState,
-        unknownIds: check.unknownIds,
-        sourceId: check.sourceId,
-        stamp: check.stamp === null ? { kind: 'none' } : check.dataSetMismatch ? { kind: 'mismatch', stamp: check.stamp } : { kind: 'match' },
-        loadedName: dataSetName(current.sourceId),
-        loadedVersion: current.gameData.factorioVersion,
-      })
-    }
+  /** Check the plan against its own data set, then import it or ask about what looks off. */
+  async function run(appState: AppState, fileName: string, dataSet: string, origin: 'stamp' | 'picked', fresh: boolean) {
+    const mine = ++token.current
+    setDialog({ kind: 'checking', fileName })
+    const r = await checkPlanAgainstDataSet(appState, dataSet, { fresh })
+    if (!mounted.current || token.current !== mine) return
+    if (r.type === 'error') setDialog({ kind: 'error', fileName, message: r.message })
+    else if (r.unknownIds.length === 0) finish(appState, fileName, dataSet, fresh)
+    else setDialog({ kind: 'warning', fileName, appState, dataSet, unknownIds: r.unknownIds, origin, fresh })
+  }
+
+  function finish(appState: AppState, fileName: string, dataSet: string, fresh: boolean) {
+    const result = importPlanAsNew(appState, dataSet, fileName, { reload: fresh })
+    if (result.type === 'error') setDialog({ kind: 'error', fileName, message: result.message })
+    else close()
   }
 
   // The input lives in the DOM only while a pick is in flight (some WebKit
@@ -105,7 +109,6 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
 
   function close() {
     token.current++
-    setBusy(false)
     setDialog(null)
     const id = pendingUpload.current
     pendingUpload.current = null
@@ -113,29 +116,50 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
     if (id !== null) void releaseUnusedUpload(id)
   }
 
-  function go(dialogState: { fileName: string; json: string }, dataSet: string, reload?: boolean) {
-    setBusy(true)
-    const mine = ++token.current
-    void loadDataSetForImport(dataSet, { reload }).then(r => {
-      if (!mounted.current || token.current !== mine) return
-      setBusy(false)
-      if (r.type === 'failed') { setDialog({ kind: 'error', fileName: dialogState.fileName, message: r.message }); return }
-      setDialog(null)
-      proceed(dialogState.json, dialogState.fileName)
-    })
-  }
-
   const dialogs = (
     <>
+      {dialog?.kind === 'checking' && (
+        <Modal onClose={close} className="p-4 w-96 text-sm">
+          <p role="status" className="text-gray-200">Reading the game data…</p>
+          <p className="text-gray-300 text-xs mt-1 mb-3 truncate">{dialog.fileName}</p>
+          <div className="flex justify-end mt-3">
+            <button
+              onClick={close}
+              className="text-xs bg-gray-800 text-gray-300 hover:text-gray-100 border border-gray-600 rounded px-3 py-1"
+            >
+              Cancel
+            </button>
+          </div>
+        </Modal>
+      )}
+      {dialog?.kind === 'needs-file' && (
+        <Modal onClose={close} className="p-4 w-96 text-sm">
+          <h2 className="font-semibold text-gray-100 mb-2">Import &quot;{dialog.fileName}&quot;?</h2>
+          <div className="flex flex-col items-start gap-2">
+            <UploadFilePrompt dataSet={dialog.dataSet} onStored={() => {
+              pendingUpload.current = dialog.dataSet
+              void run(dialog.appState, dialog.fileName, dialog.dataSet, 'stamp', true)
+            }} />
+          </div>
+          <div className="flex justify-end mt-3">
+            <button
+              onClick={close}
+              className="text-xs bg-gray-800 text-gray-300 hover:text-gray-100 border border-gray-600 rounded px-3 py-1"
+            >
+              Cancel
+            </button>
+          </div>
+        </Modal>
+      )}
       {dialog?.kind === 'choose-game' && (
         <Modal onClose={close} className="p-4 w-96 text-sm">
           <h2 className="font-semibold text-gray-100 mb-1">Which game is the plan for?</h2>
           <p className="text-gray-300 text-xs mb-3 truncate">{dialog.fileName}</p>
-          <DataSetChoice disabled={busy} onPick={id => go(dialog, id)} onUploaded={id => {
+          <DataSetChoice onPick={id => void run(dialog.appState, dialog.fileName, id, 'picked', false)} onUploaded={id => {
             const previous = pendingUpload.current
             pendingUpload.current = id
             if (previous !== null && previous !== id) void releaseUnusedUpload(previous)
-            go(dialog, id, true)
+            void run(dialog.appState, dialog.fileName, id, 'picked', true)
           }} />
           <div className="flex justify-end mt-3">
             <button
@@ -150,18 +174,11 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
       {dialog?.kind === 'warning' && (
         <Modal onClose={close} className="p-4 w-96 text-sm">
           <h2 className="font-semibold text-gray-100 mb-2">Import &quot;{dialog.fileName}&quot;?</h2>
-          {dialog.stamp.kind === 'mismatch' && (
-            <p className="text-amber-400 text-xs mb-3" data-testid="import-data-set-mismatch">
-              {dataSetMismatchMessage(dialog.stamp.stamp, dialog.loadedName, dialog.loadedVersion)}{dialog.unknownIds.length === 0 ? ' All its recipes and goal items exist in the loaded game data.' : ''}
-            </p>
-          )}
-          {dialog.unknownIds.length > 0 && (
-            <p className="text-amber-400 text-xs mb-3" data-testid="import-unknown-ids">
-              {dialog.unknownIds.length} recipe(s) or item(s) are not in the loaded game data and cannot be produced: {dialog.unknownIds.slice(0, 5).join(', ')}{dialog.unknownIds.length > 5 ? '…' : ''}.
-              {dialog.stamp.kind === 'none' ? ' The plan may have been made for another data set.' : dialog.stamp.kind === 'mismatch' ? '' : ' The game data may have changed since the plan was exported.'}
-            </p>
-          )}
-          <p className="text-gray-300 mb-3">It will be added as a new plan.</p>
+          <p className="text-amber-400 text-xs mb-3" data-testid="import-unknown-ids">
+            {dialog.unknownIds.length} recipe(s) or item(s) are not in the game data of {dataSetName(dialog.dataSet)} and cannot be produced: {dialog.unknownIds.slice(0, 5).join(', ')}{dialog.unknownIds.length > 5 ? '…' : ''}.
+            {dialog.origin === 'picked' ? ' The plan may have been made for another data set.' : ' The game data may have changed since the plan was exported.'}
+          </p>
+          <p className="text-gray-300 mb-3">It will be added as a new {dataSetName(dialog.dataSet)} plan.</p>
           <div className="flex justify-end gap-2">
             <button
               onClick={close}
@@ -170,14 +187,7 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
               Cancel
             </button>
             <button
-              onClick={() => {
-                const result = importPlanAsNew(dialog.appState, dialog.sourceId, dialog.fileName)
-                if (result.type === 'error') {
-                  setDialog({ kind: 'error', fileName: dialog.fileName, message: result.message })
-                } else {
-                  close()
-                }
-              }}
+              onClick={() => finish(dialog.appState, dialog.fileName, dialog.dataSet, dialog.fresh)}
               className="text-xs bg-blue-600 text-white hover:bg-blue-500 rounded px-3 py-1"
             >
               Import anyway

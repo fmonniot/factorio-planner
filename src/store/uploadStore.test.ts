@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { listUploadIds, loadUpload, saveUpload, removeUpload, uploadSourceId, UploadsBlockedError, storeUploadedFile, describeUploadError, uploadMismatchReason } from './uploadStore'
+import { listUploadIds, loadUpload, saveUpload, removeUpload, uploadSourceId, UploadsBlockedError, storeUploadedFile, storeNeededUpload, describeUploadError, uploadMismatchReason } from './uploadStore'
 import { GameDataLoadError } from '../data/loader'
 import { customPlanSourceId } from './sourceId'
 import { useGameDataStore } from './gameDataStore'
@@ -160,6 +160,41 @@ describe('uploadStore', () => {
       await expect(storeUploadedFile(new File(['{}'], 'f.json'))).rejects.toThrow(/Invalid game data/)
       await expect(storeUploadedFile(new File(['nope'], 'f.json'))).rejects.toBeInstanceOf(SyntaxError)
       expect(fake.records.size).toBe(0)
+    })
+  })
+
+  describe('storeNeededUpload', () => {
+    const json = () => JSON.stringify(makeMenuGameData())
+
+    it('stores the very file the plan needs', async () => {
+      const fake = stub()
+      const id = uploadSourceId(json(), 'mine.json')
+      expect(await storeNeededUpload(id, new File([json()], 'mine.json'))).toEqual({ type: 'stored' })
+      expect(fake.records.has(id)).toBe(true)
+    })
+
+    it('refuses a file with another name and stores nothing', async () => {
+      const fake = stub()
+      const id = uploadSourceId(json(), 'mine.json')
+      expect(await storeNeededUpload(id, new File([json()], 'other.json')))
+        .toEqual({ type: 'refused', message: uploadMismatchReason(id, uploadSourceId(json(), 'other.json')) })
+      expect(fake.records.size).toBe(0)
+    })
+
+    it('refuses a file with another mod set', async () => {
+      const fake = stub()
+      const id = uploadSourceId(json(), 'mine.json')
+      const other = makeMenuGameData()
+      other.modSet = { ...other.modSet, extra: '1.0.0' }
+      const r = await storeNeededUpload(id, new File([JSON.stringify(other)], 'mine.json'))
+      expect(r).toMatchObject({ type: 'refused', message: expect.stringContaining('different mod set') })
+      expect(fake.records.size).toBe(0)
+    })
+
+    it('refuses invalid JSON', async () => {
+      stub()
+      const r = await storeNeededUpload('custom:mine.json#0000000a', new File(['nope'], 'mine.json'))
+      expect(r).toMatchObject({ type: 'refused', message: expect.stringMatching(/^Invalid JSON/) })
     })
   })
 

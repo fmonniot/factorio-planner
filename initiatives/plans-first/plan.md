@@ -109,9 +109,12 @@ Each phase is one pull request, with its spec, README and e2e updates.
 
 ### Phase 5 — import follows the stamp
 
-- [ ] Import routing by stamp (above); unstamped files and plans of unknown data set ask which game.
-- [ ] `import-data-set-mismatch` and the "loaded game data changed" refusal go.
-- [ ] Specs: ui.md "Export and import plan".
+- [x] Import routing by stamp (above); unstamped files and plans of unknown data set ask which game.
+  - The plan's data set is read into a scratch value (`readDataSet`, `src/store/planImport.ts`) instead of being loaded; nothing loaded changes until `openPlan` swaps the plan in. The same flow serves the editor and the library.
+  - An upload stamp matches by exact id (file name and fingerprint); one that is not stored asks for the file with the missing-upload screen's check (`UploadFilePrompt`, `storeNeededUpload`).
+  - The hook has `checking`, `needs-file` and `choose-game` states before the warning.
+- [x] `import-data-set-mismatch` and the "loaded game data changed" refusal go, with `loadDataSetForImport`, `guardActive` and `dataSetMismatchMessage`.
+- [x] Specs: ui.md "Export and import plan", data-model.md, README.
 
 ## Tests
 

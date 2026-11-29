@@ -603,9 +603,8 @@ refused write is an error and lists nothing) and nothing opens. `readStoredPlan(
 quarantining it (null when unreadable, an empty plan when missing), `storedBlockCount` counts a plan's blocks for the
 delete dialog, and `exportStoredPlan(planId, knownVersion?)` builds the export of any listed plan (the stamp's
 `factorioVersion` is the loaded data's when that is the plan's data set, else `knownVersion`, else absent).
-`loadDataSetForImport(dataSet)` loads a data set while in the library (a later open supersedes it) so
-`importPlanAsNew` can check a file against it; called with no open plan, `importPlanAsNew` stores the body, lists the
-plan and opens it.
+`importPlanAsNew(appState, dataSet, fileName, { reload? })` works from any state: it saves the open plan, stores the
+body, lists the plan with its own data set and opens it.
 With several tabs open, every plan action first saves the open plan, then re-reads the stored list and
 merges it into the tab's before acting, and a `storage` event on the list key triggers the same merge: the
 stored list, order, names and times win (plans another tab created appear, plans it deleted disappear,
@@ -636,10 +635,12 @@ set switch cannot recreate keys it just removed.
 
 A plan is restored through `parseAppState` (`src/data/loader.ts`, which throws `AppStateLoadError` on
 invalid data), and downloaded as JSON by the menu's "Export plan" item. The "Import plan…" item reads the
-same shape through `checkPlanImport` (`src/store/persistence.ts`): `parseAppState` plus a non-empty
+same shape through `checkPlanImport(json)` (`src/store/persistence.ts`; it needs no game data): `parseAppState` plus a non-empty
 `blocks` check, a uniqueness check (block ids; sub-plan and node ids within a block) and an
 `activeBlockId` fallback to the first block; the localStorage load path applies none of these. A checked
-file is then added as a new plan by `importPlanAsNew`.
+file's stamp is routed by `routePlanStamp` (`src/store/planImport.ts`: a bundled id, a stored upload by exact id, an
+upload that is not stored, or no usable stamp) and the plan's own data set is read by `readDataSet` into a value, without
+touching `useGameDataStore`; `findUnknownPlanIds` runs against it. The file is then added as a new plan by `importPlanAsNew`.
 
 ```
 AppState

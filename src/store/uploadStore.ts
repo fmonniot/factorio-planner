@@ -188,3 +188,19 @@ export function uploadMismatchReason(neededId: string, fileId: string): string |
   if (customFingerprint(neededId) !== customFingerprint(fileId)) return `"${needed}" has a different mod set than the file this plan was made with.`
   return `"${needed}" is not the file this plan was made with.`
 }
+
+export type StoreNeededUploadResult = { type: 'stored' } | { type: 'refused'; message: string }
+
+/** Validate the picked file against the upload `neededId`, then store it under that id. */
+export async function storeNeededUpload(neededId: string, file: File): Promise<StoreNeededUploadResult> {
+  try {
+    const json = await file.text()
+    const fileId = uploadSourceId(json, file.name)
+    const reason = uploadMismatchReason(neededId, fileId)
+    if (reason !== null) return { type: 'refused', message: reason }
+    await saveUpload(fileId, json, file.name)
+    return { type: 'stored' }
+  } catch (err) {
+    return { type: 'refused', message: describeUploadError(err) }
+  }
+}

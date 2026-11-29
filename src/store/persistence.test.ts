@@ -20,12 +20,10 @@ import {
   exportFileName,
   exportPlanJson,
   makeDataSetStamp,
-  dataSetMismatchMessage,
   openLibrary,
   readStoredPlan,
   storedBlockCount,
   exportStoredPlan,
-  loadDataSetForImport,
 } from './persistence'
 import { useBlockStore, makeEmptyBlock, makeEmptySubPlan, selectAppState } from './blockStore'
 import { parseAppState } from '../data/loader'
@@ -96,7 +94,7 @@ function notReady(): { type: 'error'; message: string } | null {
   const { sourceId, activePlanId, opening } = usePlansStore.getState()
   const status = useGameDataStore.getState().status
   if (status.type !== 'loaded' || sourceId === null || activePlanId === null || opening !== null) return { type: 'error', message: 'Load game data first.' }
-  return status.sourceId === sourceId ? null : { type: 'error', message: 'The loaded game data changed; pick the file again.' }
+  return status.sourceId === sourceId ? null : { type: 'error', message: 'Load game data first.' }
 }
 
 /** An empty plan of the open data set, opened (the data set is loaded, so synchronously). */
@@ -1713,16 +1711,6 @@ describe('plan names and files', () => {
     expect(makeDataSetStamp('custom:a.json#aaaa1111', 'a.json', '2.0.9').id).toBe('custom:a.json#aaaa1111')
   })
 
-  it('dataSetMismatchMessage names both data sets', () => {
-    expect(dataSetMismatchMessage({ id: 'kompetenz-seablock', name: 'Seablock', factorioVersion: '2.0.1' }, 'Nullius', '2.0.9'))
-      .toBe('This plan was exported for Seablock (Factorio 2.0.1); the loaded game data is Nullius (Factorio 2.0.9).')
-  })
-
-  it('dataSetMismatchMessage tells apart two uploads that share a file name', () => {
-    const msg = dataSetMismatchMessage({ id: 'custom:game-data.json#aaaa1111', name: 'game-data.json', factorioVersion: '2.0.9' }, 'game-data.json', '2.0.9')
-    expect(msg).toBe('This plan was exported for game-data.json (Factorio 2.0.9); the loaded game data is game-data.json (a different mod set) (Factorio 2.0.9).')
-  })
-
   it('exportPlanJson adds the stamp and parses back to the same app state', () => {
     const state: AppState = {
       blocks: [makeEmptyBlock('Factory')],
@@ -1806,108 +1794,85 @@ describe('plan import', () => {
     it('accepts a valid plan without touching the store', () => {
       const before = useBlockStore.getState().blocks
       const input = makeState()
-      const result = checkPlanImport(JSON.stringify(input), knownData(), 'nullius')
+      const result = checkPlanImport(JSON.stringify(input))
       expect(result.type).toBe('ok')
       if (result.type !== 'ok') return
       expect(result.appState).toEqual(parseRoundTrip(input))
-      expect(result.unknownIds).toEqual([])
       expect(useBlockStore.getState().blocks).toBe(before)
     })
 
     it('accepts a plan with a served list and rejects a bad entry', () => {
       const input = makeState()
       input.blocks[0] = { ...input.blocks[0], servedOrder: { plate: [{ kind: 'block', blockId: 'b2' }, { kind: 'extra' }] } }
-      const ok = checkPlanImport(JSON.stringify(input), knownData(), 'nullius')
+      const ok = checkPlanImport(JSON.stringify(input))
       expect(ok.type).toBe('ok')
       if (ok.type === 'ok') expect(ok.appState.blocks[0].servedOrder).toEqual(input.blocks[0].servedOrder)
       const bad = JSON.parse(JSON.stringify(input))
       bad.blocks[0].servedOrder.plate[0] = { kind: 'sideways' }
-      expect(checkPlanImport(JSON.stringify(bad), knownData(), 'nullius').type).toBe('error')
+      expect(checkPlanImport(JSON.stringify(bad)).type).toBe('error')
     })
 
     it('rejects malformed JSON without touching the store', () => {
       const before = useBlockStore.getState().blocks
-      const result = checkPlanImport('{', knownData(), 'nullius')
+      const result = checkPlanImport('{')
       expect(result.type).toBe('error')
       if (result.type === 'error') expect(result.message).toMatch(/^Not a valid JSON file:/)
       expect(useBlockStore.getState().blocks).toBe(before)
     })
 
     it('rejects JSON that fails the schema', () => {
-      const result = checkPlanImport('{"blocks": 5}', knownData(), 'nullius')
+      const result = checkPlanImport('{"blocks": 5}')
       expect(result.type).toBe('error')
       if (result.type === 'error') expect(result.message).toContain('blocks')
     })
 
     it('rejects a plan with no blocks', () => {
-      expect(checkPlanImport('{"blocks": [], "activeBlockId": "x"}', knownData(), 'nullius'))
+      expect(checkPlanImport('{"blocks": [], "activeBlockId": "x"}'))
         .toEqual({ type: 'error', message: 'The plan contains no blocks.' })
     })
 
     it('falls back to the first block when the active id matches none', () => {
-      const result = checkPlanImport(JSON.stringify(makeState('nope')), knownData(), 'nullius')
+      const result = checkPlanImport(JSON.stringify(makeState('nope')))
       expect(result.type).toBe('ok')
       if (result.type === 'ok') expect(result.appState.activeBlockId).toBe(result.appState.blocks[0].id)
     })
 
     it('rejects duplicate block ids', () => {
       const state = { ...makeState(), blocks: [makeBlock('b1'), makeBlock('b1')] }
-      expect(checkPlanImport(JSON.stringify(state), knownData(), 'nullius'))
+      expect(checkPlanImport(JSON.stringify(state)))
         .toEqual({ type: 'error', message: 'Duplicate block id "b1".' })
     })
 
     it('rejects duplicate node ids within a block', () => {
       const block = makeBlock('b1', { recipes: ['iron-plate'], nested: ['iron-plate'] })
       block.rootPlan.subPlans[0].nodes[0].id = block.rootPlan.nodes[0].id
-      const result = checkPlanImport(JSON.stringify({ ...makeState(), blocks: [block] }), knownData(), 'nullius')
+      const result = checkPlanImport(JSON.stringify({ ...makeState(), blocks: [block] }))
       expect(result).toEqual({ type: 'error', message: `Duplicate node id "${block.rootPlan.nodes[0].id}" in block "b1".` })
     })
 
     it('rejects duplicate sub-plan ids within a block', () => {
       const block = makeBlock('b1', { nested: [] })
       block.rootPlan.subPlans.push({ ...block.rootPlan.subPlans[0] })
-      const result = checkPlanImport(JSON.stringify({ ...makeState(), blocks: [block] }), knownData(), 'nullius')
+      const result = checkPlanImport(JSON.stringify({ ...makeState(), blocks: [block] }))
       expect(result).toEqual({ type: 'error', message: 'Duplicate sub-plan id "b1-sp" in block "b1".' })
     })
 
-    it('carries the source id it was checked against', () => {
-      const result = checkPlanImport(JSON.stringify(makeState()), knownData(), 'kompetenz-seablock')
-      expect(result.type === 'ok' && result.sourceId).toBe('kompetenz-seablock')
-    })
-
     describe('data set stamp', () => {
-      const check = (dataSet: unknown, sourceId = 'nullius') =>
-        checkPlanImport(JSON.stringify({ ...makeState(), ...(dataSet === undefined ? {} : { dataSet }) }), knownData(), sourceId)
+      const check = (dataSet: unknown) =>
+        checkPlanImport(JSON.stringify({ ...makeState(), ...(dataSet === undefined ? {} : { dataSet }) }))
 
-      it('reports no stamp and no mismatch for an unstamped file', () => {
-        const result = check(undefined)
-        expect(result).toMatchObject({ type: 'ok', stamp: null, dataSetMismatch: false })
+      it('reports no stamp for an unstamped file', () => {
+        expect(check(undefined)).toMatchObject({ type: 'ok', stamp: null })
       })
 
-      it('reports no mismatch when the stamp names the loaded data set', () => {
-        expect(check({ id: 'nullius' })).toMatchObject({ type: 'ok', dataSetMismatch: false })
-      })
-
-      it('reports a mismatch for another data set and keeps the stamp', () => {
+      it('keeps the stamp as it is', () => {
         const result = check({ id: 'kompetenz-seablock', name: 'Seablock' })
-        expect(result).toMatchObject({ type: 'ok', dataSetMismatch: true })
-        expect(result.type === 'ok' && result.stamp?.name).toBe('Seablock')
-      })
-
-      it('ignores a trailing slash in the stamp id', () => {
-        expect(check({ id: 'kompetenz-seablock/' }, 'kompetenz-seablock')).toMatchObject({ dataSetMismatch: false })
-      })
-
-      it('matches uploads by fingerprint, not file name', () => {
-        expect(check({ id: 'custom:a.json#0000abcd' }, 'custom:b.json#0000abcd')).toMatchObject({ dataSetMismatch: false })
-      })
-
-      it('reports a mismatch for uploads with different fingerprints', () => {
-        expect(check({ id: 'custom:a.json#0000abcd' }, 'custom:a.json#1111ffff')).toMatchObject({ dataSetMismatch: true })
+        expect(result.type === 'ok' && result.stamp).toMatchObject({ id: 'kompetenz-seablock', name: 'Seablock' })
       })
 
       it('treats a malformed stamp as no stamp', () => {
-        expect(check('junk')).toMatchObject({ type: 'ok', stamp: null, dataSetMismatch: false })
+        expect(check('junk')).toMatchObject({ type: 'ok', stamp: null })
+        expect(check({ id: '' })).toMatchObject({ type: 'ok', stamp: null })
       })
     })
 
@@ -1919,7 +1884,7 @@ describe('plan import', () => {
           goals: [{ id: 'g', itemId: 'iron-plate', rate: 60 }],
         },
       }
-      const result = checkPlanImport(JSON.stringify({ blocks: [legacy], activeBlockId: 'b1' }), knownData(), 'nullius')
+      const result = checkPlanImport(JSON.stringify({ blocks: [legacy], activeBlockId: 'b1' }))
       expect(result.type).toBe('ok')
       expect(result.type === 'ok' && result.appState.blocks[0].color).toMatch(HEX_COLOR_RE)
       expect(result.type === 'ok' && result.appState.blocks[0].products).toEqual([{ id: 'g', itemId: 'iron-plate', extraRate: 60 }])
@@ -1956,23 +1921,6 @@ describe('plan import', () => {
     let unsub: () => void
     beforeEach(() => { unsub = initAppStatePersistence() })
     afterEach(() => { unsub() })
-
-    it('refuses while no game data is loaded and leaves everything unchanged', () => {
-      const before = useBlockStore.getState().blocks
-      expect(importPlanAsNew(makeState(), 'nullius', 'a.json')).toEqual({ type: 'error', message: 'Load game data first.' })
-      expect(useBlockStore.getState().blocks).toBe(before)
-      expect(usePlansStore.getState().sourceId).toBeNull()
-      expect(usePlansStore.getState().plans).toEqual([])
-    })
-
-    it('refuses when the loaded game data changed since the check', () => {
-      openDataSet('kompetenz-seablock')
-      const before = useBlockStore.getState().blocks
-      expect(importPlanAsNew(makeState(), 'nullius', 'a.json'))
-        .toEqual({ type: 'error', message: 'The loaded game data changed; pick the file again.' })
-      expect(useBlockStore.getState().blocks).toBe(before)
-      expect(usePlansStore.getState().plans).toHaveLength(1)
-    })
 
     it('remaps the served lists to the new block ids', () => {
       openDataSet('nullius')
@@ -2014,10 +1962,10 @@ describe('plan import', () => {
 
     it('never stores the data set stamp of an exported file', () => {
       openDataSet('nullius')
-      const check = checkPlanImport(JSON.stringify({ ...makeState(), dataSet: { id: 'nullius' } }), gameDataWith(['iron-plate'], ['iron-plate']), 'nullius')
+      const check = checkPlanImport(JSON.stringify({ ...makeState(), dataSet: { id: 'nullius' } }))
       expect(check.type).toBe('ok')
       if (check.type !== 'ok') return
-      importPlanAsNew(check.appState, check.sourceId, 'stamped.json')
+      importPlanAsNew(check.appState, 'nullius', 'stamped.json')
       const stored = JSON.parse(store[KEY()]) as unknown
       expect(stored).toBeTypeOf('object')
       expect(stored).not.toHaveProperty('dataSet')
@@ -2037,6 +1985,47 @@ describe('plan import', () => {
       importPlanAsNew(imported, 'nullius', 'same.json')
       expect(usePlansStore.getState().plans.map(p => p.name)).toEqual(['Plan 1', 'same', 'same'])
       expect(useBlockStore.getState().blocks.some(b => firstIds.includes(b.id))).toBe(false)
+    })
+
+    it('imports into another data set while the open plan stays untouched', async () => {
+      openDataSet('nullius')
+      useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
+      const previousId = usePlansStore.getState().activePlanId!
+      const previous = JSON.stringify(selectAppState(useBlockStore.getState()))
+      const imported = makeState('b2')
+      expect(importPlanAsNew(imported, 'kompetenz-seablock', 'a.json')).toEqual({ type: 'ok' })
+      expect(JSON.stringify(JSON.parse(store[planKey(previousId)]))).toBe(previous)
+      const entry = storedList().plans.find(p => p.name === 'a')!
+      expect(entry.dataSet).toBe('kompetenz-seablock')
+      expect((JSON.parse(store[planKey(entry.id)]) as AppState).blocks.some(b => imported.blocks.some(i => i.id === b.id))).toBe(false)
+      await vi.waitFor(() => expect(usePlansStore.getState()).toMatchObject({ activePlanId: entry.id, sourceId: 'kompetenz-seablock', opening: null }))
+      expect(storedList().lastPlanId).toBe(entry.id)
+      expect(useBlockStore.getState().blocks.map(b => b.name)).toEqual(['b1', 'b2'])
+    })
+
+    it('loads the data set again only when asked to reload', () => {
+      openDataSet('nullius')
+      const importUrl = useGameDataStore.getState().importGameDataUrl as ReturnType<typeof vi.fn>
+      importUrl.mockClear()
+      importPlanAsNew(makeState(), 'nullius', 'a.json')
+      expect(importUrl).not.toHaveBeenCalled()
+      importPlanAsNew(makeState(), 'nullius', 'b.json', { reload: true })
+      expect(importUrl).toHaveBeenCalledTimes(1)
+    })
+
+    it('refuses an unknown data set and lists nothing', () => {
+      openDataSet('nullius')
+      const before = usePlansStore.getState().plans
+      expect(importPlanAsNew(makeState(), 'old-set', 'a.json')).toEqual({ type: 'error', message: 'Unknown game data.' })
+      expect(usePlansStore.getState().plans).toEqual(before)
+    })
+
+    it('refuses while a plan is opening and writes nothing', () => {
+      openDataSet('nullius')
+      usePlansStore.setState({ opening: { type: 'loading', planId: 'x', dataSet: 'nullius' } })
+      const before = { ...store }
+      expect(importPlanAsNew(makeState(), 'nullius', 'a.json')).toEqual({ type: 'error', message: 'A plan is opening; try again in a moment.' })
+      expect(store).toEqual(before)
     })
   })
 })
@@ -2664,52 +2653,16 @@ describe('the plan library', () => {
     })
   })
 
-  describe('loadDataSetForImport', () => {
-    it('loads the data set and resolves loaded', async () => {
-      await expect(loadDataSetForImport('nullius')).resolves.toEqual({ type: 'loaded' })
-      expect(useGameDataStore.getState().status).toMatchObject({ type: 'loaded', sourceId: 'nullius' })
-    })
-
-    it('does not load again when it is the loaded one, unless reload is asked', async () => {
-      useGameDataStore.setState({ status: loadedStatus('nullius') })
-      const importUrl = vi.fn(async (_url: string, id: string) => { useGameDataStore.setState({ status: loadedStatus(id) }) })
-      useGameDataStore.setState({ importGameDataUrl: importUrl })
-      await expect(loadDataSetForImport('nullius')).resolves.toEqual({ type: 'loaded' })
-      expect(importUrl).not.toHaveBeenCalled()
-      await loadDataSetForImport('nullius', { reload: true })
-      expect(importUrl).toHaveBeenCalledTimes(1)
-    })
-
-    it('fails while a plan is open', async () => {
-      seedTwo()
-      await expect(loadDataSetForImport('nullius')).resolves.toEqual({ type: 'failed', message: 'Open the plan library first.' })
-    })
-
-    it('fails when another load took over', async () => {
-      const json = JSON.stringify(makeMenuGameData())
-      const id = uploadSourceId(json, 'mine.json')
-      vi.stubGlobal('indexedDB', makeFakeIndexedDb({ version: 2, records: { [id]: { json, filename: 'mine.json', uploadedAt: T0 } } }).factory)
-      const promise = loadDataSetForImport(id)
-      void loadDataSetForImport('nullius')
-      await expect(promise).resolves.toEqual({ type: 'failed', message: 'Another plan opened meanwhile.' })
-    })
-
-    it('fails for an upload that is not stored', async () => {
-      vi.stubGlobal('indexedDB', makeFakeIndexedDb({ version: 2, records: {} }).factory)
-      await expect(loadDataSetForImport('custom:gone.json#0000000a')).resolves.toEqual({ type: 'failed', message: 'That game data file is not stored in this browser.' })
-    })
-  })
-
   describe('importPlanAsNew from the library', () => {
     const imported = () => {
       const block = makeEmptyBlock('Imported')
       return { blocks: [block], activeBlockId: block.id, horizonTechnologyIds: [], defaultMachineOverrides: {} }
     }
 
-    it('lists a plan of the loaded data set, stores its body with fresh ids, writes lastPlanId and opens it', () => {
-      useGameDataStore.setState({ status: loadedStatus('nullius') })
+    it('lists a plan, stores its body with fresh ids, writes lastPlanId and opens it', async () => {
       const appState = imported()
       expect(importPlanAsNew(appState, 'nullius', 'My plan.json')).toEqual({ type: 'ok' })
+      await vi.waitFor(() => expect(state().opening).toBeNull())
       const [entry] = storedList().plans
       expect(entry).toMatchObject({ name: 'My plan', dataSet: 'nullius' })
       expect(storedList().lastPlanId).toBe(entry.id)
@@ -2718,18 +2671,16 @@ describe('the plan library', () => {
       expect(useBlockStore.getState().blocks[0].name).toBe('Imported')
     })
 
-    it('refuses a source id that is not the loaded data set', () => {
-      useGameDataStore.setState({ status: loadedStatus('nullius') })
-      expect(importPlanAsNew(imported(), SEA, 'x.json')).toEqual({ type: 'error', message: 'The loaded game data changed; pick the file again.' })
-      expect(state().plans).toEqual([])
-    })
-
-    it('refuses while no game data is loaded', () => {
-      expect(importPlanAsNew(imported(), 'nullius', 'x.json')).toEqual({ type: 'error', message: 'Load game data first.' })
+    it('opens a plan of an upload from the stored files', async () => {
+      const json = JSON.stringify(makeMenuGameData())
+      const id = uploadSourceId(json, 'mine.json')
+      vi.stubGlobal('indexedDB', makeFakeIndexedDb({ version: 2, records: { [id]: { json, filename: 'mine.json', uploadedAt: T0 } } }).factory)
+      expect(importPlanAsNew(imported(), id, 'x.json')).toEqual({ type: 'ok' })
+      await vi.waitFor(() => expect(state()).toMatchObject({ sourceId: id, opening: null }))
+      expect(storedList().plans[0].dataSet).toBe(id)
     })
 
     it('lists nothing when storage refuses the body', () => {
-      useGameDataStore.setState({ status: loadedStatus('nullius') })
       const allow = refuseWrites(key => key.startsWith(PLAN_KEY_PREFIX))
       expect(importPlanAsNew(imported(), 'nullius', 'x.json')).toEqual({ type: 'error', message: 'Could not store the plan.' })
       allow()

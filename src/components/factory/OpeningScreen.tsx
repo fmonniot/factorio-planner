@@ -1,10 +1,8 @@
-import { useRef, useState } from 'react'
 import { usePlansStore, type Opening } from '../../store/plansStore'
 import { openPlan, chooseDataSetFor, openLibrary } from '../../store/persistence'
 import { dataSetName, dataSetBadge } from '../../store/dataSets'
-import { customDisplayName } from '../../store/sourceId'
-import { uploadSourceId, saveUpload, describeUploadError, uploadMismatchReason } from '../../store/uploadStore'
 import { DataSetChoice } from '../DataSetChoice'
+import { UploadFilePrompt } from '../UploadFilePrompt'
 
 const BUTTON = 'text-xs bg-gray-800 text-gray-200 hover:text-gray-100 border border-gray-600 hover:border-gray-500 rounded px-3 py-1.5 outline-none focus-visible:ring-1 focus-visible:ring-gray-400'
 
@@ -32,35 +30,9 @@ function AllPlansButton() {
 }
 
 function MissingUpload({ planId, dataSet }: { planId: string; dataSet: string }) {
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [message, setMessage] = useState<string | null>(null)
-
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    e.target.value = ''
-    setMessage(null)
-    try {
-      const json = await file.text()
-      const fileId = uploadSourceId(json, file.name)
-      const reason = uploadMismatchReason(dataSet, fileId)
-      if (reason !== null) { setMessage(reason); return }
-      await saveUpload(fileId, json, file.name)
-    } catch (err) {
-      setMessage(describeUploadError(err))
-      return
-    }
-    void openPlan(planId, { reload: true })
-  }
-
   return (
     <>
-      <p className="text-sm text-gray-300 max-w-md">
-        This plan needs the game data file &quot;{customDisplayName(dataSet) ?? dataSet}&quot;, which is not stored in this browser.
-      </p>
-      <button type="button" onClick={() => inputRef.current?.click()} className={BUTTON}>Upload file…</button>
-      <input ref={inputRef} type="file" accept=".json" className="hidden" onChange={e => void handleFile(e)} />
-      {message && <p role="alert" className="text-xs text-red-400 max-w-md">{message}</p>}
+      <UploadFilePrompt dataSet={dataSet} onStored={() => void openPlan(planId, { reload: true })} />
       <OtherPlans planId={planId} />
       <AllPlansButton />
     </>
