@@ -3,7 +3,9 @@ import fs from 'fs'
 import path from 'path'
 import { selectDataset, exportPlan, pickPlanFile, libraryView, expectPlanOpen, expectDataset } from './support/appMenu'
 import { planTrigger, planNames, switchToPlan, deleteActivePlan } from './support/planMenu'
-import { uploadFile, nulliusJson, withExtraMod, storedUploads } from './support/uploads'
+import { uploadFile, fixtureGameJson, withExtraMod, storedUploads } from './support/uploads'
+import { loadPlanObject } from './support/loadPlan'
+import { parseAppState } from '../src/data/loader'
 
 const FIXTURE = path.resolve('e2e/fixtures/block-connection.json')
 
@@ -36,15 +38,6 @@ const LOAD_MS = 30_000
 const expectPlan = (page: Page, name: string, opts: { timeout?: number } = {}) => expect(planTrigger(page)).toHaveAccessibleName(`Plan: ${name}`, opts)
 const expectUnknownIds = (page: Page) => expect(page.getByTestId('import-unknown-ids'), 'the unknown-ids warning, once the stamped data set has loaded')
 
-/** Add a goal of `amount` for the first item in the picker. */
-async function addGoal(page: Page, amount: string) {
-  const overlay = page.locator('.fixed.inset-0')
-  await page.getByRole('button', { name: 'Add product', exact: true }).click()
-  await overlay.getByLabel('Amount').fill(amount)
-  await overlay.locator('[data-testid="item-slot"]').first().click()
-  await expect(overlay).not.toBeVisible()
-}
-
 async function expectFixtureTabs(page: Page) {
   await expect(tab(page, 'Plates')).toBeVisible()
   await expect(tab(page, 'Gears')).toBeVisible()
@@ -60,18 +53,23 @@ async function expectPlanOne(page: Page) {
   await expect(page.locator('main')).toContainText('250')
 }
 
-// Starts from a clean profile: the fixture helper re-seeds the old plan key on
-// every navigation, which would add plans and hide what is persisted.
+/** Plan 1 as the setup used to build it by hand: a block "Factory" with a 250 goal, and a second block. */
+const planOne = () => {
+  const stamp = '2026-01-01T00:00:00.000Z'
+  const block = (n: number, name: string, products: object[]) => ({
+    id: `b${n}`, name, products, inputConnections: [],
+    rootPlan: { id: `rp${n}`, name: 'Main', nodes: [], subPlans: [], createdAt: stamp, updatedAt: stamp },
+  })
+  return parseAppState({
+    blocks: [block(1, 'Factory', [{ id: 'q1', itemId: 'nullius-hydrogen', extraRate: 250 }]), block(2, 'Block 2', [])],
+    activeBlockId: 'b1',
+  })
+}
+
+// The plan list is seeded once (a reload keeps what was imported since), so the tests start on Plan 1 alone.
 test.describe('Plan import', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('./')
-    await page.evaluate(() => { localStorage.clear(); localStorage.setItem('factorio-planner:ui', JSON.stringify({ summaryCollapsed: false })) }) // a clean profile that has expanded the summary
-    await page.reload()
-    await selectDataset(page, 'Nullius')
-    await addGoal(page, '250')
-    await page.getByRole('button', { name: 'Add block', exact: true }).click()
-    await expect(tabCount(page)).toHaveCount(2)
-    await tab(page, 'Factory').click()
+    await loadPlanObject(page, planOne(), 'nullius', { once: true })
   })
 
   test('imports a file as a new plan and keeps the current one', async ({ page }) => {
@@ -229,8 +227,6 @@ test.describe('Plan import from the library', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-    await page.evaluate(() => localStorage.clear())
-    await page.reload()
     await expect(libraryView(page)).toBeVisible()
   })
 
@@ -307,15 +303,13 @@ test.describe('Plan import from the library', () => {
 test.describe('Plan import with uploaded game data', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-    await page.evaluate(() => localStorage.clear())
-    await page.reload()
     await expect(libraryView(page)).toBeVisible()
   })
 
   const fileInput = (page: Page) => page.locator('input[type="file"][accept=".json"]')
 
   test('a stamp naming an upload that is not stored asks for the file', async ({ page }) => {
-    await uploadFile(page, 'mine.json', nulliusJson())
+    await uploadFile(page, 'mine.json', fixtureGameJson())
     const download = await exportPlan(page)
     const exported = { name: 'mine-plan.json', mimeType: 'application/json', buffer: fs.readFileSync((await download.path())!) }
     await deleteActivePlan(page)
@@ -329,20 +323,20 @@ test.describe('Plan import with uploaded game data', () => {
     await chooser.setFiles(exported)
     await expect(page.getByText('needs the game data file "mine.json"')).toBeVisible()
 
-    await fileInput(page).setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(nulliusJson()) })
+    await fileInput(page).setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(fixtureGameJson()) })
     await expect(page.getByRole('alert')).toContainText('the file you picked is called "other.json"')
-    await fileInput(page).setInputFiles({ name: 'mine.json', mimeType: 'application/json', buffer: Buffer.from(withExtraMod(nulliusJson(), 'extra-mod')) })
+    await fileInput(page).setInputFiles({ name: 'mine.json', mimeType: 'application/json', buffer: Buffer.from(withExtraMod(fixtureGameJson(), 'extra-mod')) })
     await expect(page.getByRole('alert')).toContainText('has a different mod set')
     expect(await storedUploads(page)).toEqual([])
 
-    await fileInput(page).setInputFiles({ name: 'mine.json', mimeType: 'application/json', buffer: Buffer.from(nulliusJson()) })
+    await fileInput(page).setInputFiles({ name: 'mine.json', mimeType: 'application/json', buffer: Buffer.from(fixtureGameJson()) })
     await expectPlanOpen(page)
     await expectPlan(page, 'mine-plan')
     expect(await storedUploads(page)).toHaveLength(1)
   })
 
   test('a stamp naming a stored upload imports into it', async ({ page }) => {
-    await uploadFile(page, 'mine.json', nulliusJson())
+    await uploadFile(page, 'mine.json', fixtureGameJson())
     const download = await exportPlan(page)
     const exported = { name: 'mine-plan.json', mimeType: 'application/json', buffer: fs.readFileSync((await download.path())!) }
     await selectDataset(page, 'Nullius')

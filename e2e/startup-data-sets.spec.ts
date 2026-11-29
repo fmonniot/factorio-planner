@@ -3,7 +3,7 @@ import path from 'path'
 import { selectDataset, expectDataset, expectPlanOpen, openAppMenu, closeAppMenu, menuTrigger, newPlan, appStarted, libraryView } from './support/appMenu'
 import { renameActivePlan, planNames, switchToPlan, deleteActivePlan } from './support/planMenu'
 import {
-  clearUploads, seedUpload, seedLegacyUpload, storedUploads, uploadFile, nulliusJson, withVersion, withExtraMod,
+  clearUploads, seedUpload, seedLegacyUpload, storedUploads, uploadFile, nulliusJson, fixtureGameJson, withVersion, withExtraMod,
 } from './support/uploads'
 import { PLAN_LIST_KEY, planKey, customPlanSourceId } from '../src/store/sourceId'
 
@@ -35,12 +35,11 @@ async function gateBundle(page: Page, id: 'nullius' | 'kompetenz-seablock'): Pro
 }
 
 test.describe('startup and data sets', () => {
-  // Each test starts with a clean slate.
+  // Each test runs in a fresh context: a first visit, with no stored choice (not even the summary's), and no uploads.
+  // The page is on the app's origin for the seeds that write to its storage.
+  test.use({ storageState: { cookies: [], origins: [] } })
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-    await page.evaluate(() => localStorage.clear())
-    await clearUploads(page)
-    await page.reload()
   })
 
   test('first visit lands on the empty library', async ({ page }) => {
@@ -135,7 +134,7 @@ test.describe('startup and data sets', () => {
   })
 
   test('reload with a plan of a stored upload — loads it from IndexedDB', async ({ page }) => {
-    const json = nulliusJson()
+    const json = fixtureGameJson()
     const id = customPlanSourceId(FILENAME, JSON.parse(json).modSet)
     await seedUpload(page, id, json, FILENAME)
     await seedList(page, [{ id: 'u', name: 'Upload plan', dataSet: id }], 'u')
@@ -144,7 +143,7 @@ test.describe('startup and data sets', () => {
   })
 
   test('a version 1 entry is migrated and keeps its plan', async ({ page }) => {
-    const json = nulliusJson()
+    const json = fixtureGameJson()
     const id = customPlanSourceId(FILENAME, JSON.parse(json).modSet)
     await seedLegacyUpload(page, json, FILENAME)
     await page.evaluate(({ listKey, key, id }) => {
@@ -161,7 +160,7 @@ test.describe('startup and data sets', () => {
   })
 
   test('switching to Nullius keeps the upload and its plan, and the plan can be opened again', async ({ page }) => {
-    await uploadFile(page, 'mine.json', nulliusJson())
+    await uploadFile(page, 'mine.json', fixtureGameJson())
     await expectDataset(page, 'mine.json')
     await renameActivePlan(page, 'Mine plan')
     await selectDataset(page, 'Nullius')
@@ -171,7 +170,7 @@ test.describe('startup and data sets', () => {
   })
 
   test('two uploads, a plan each: after a reload both are listed and each opens its own game data', async ({ page }) => {
-    const json = nulliusJson()
+    const json = fixtureGameJson()
     await uploadFile(page, 'a.json', json)
     await renameActivePlan(page, 'Plan A')
     await uploadFile(page, 'b.json', json)
@@ -191,7 +190,7 @@ test.describe('startup and data sets', () => {
   })
 
   test('uploading the same name and mod set again replaces the file and adds a plan on it', async ({ page }) => {
-    const json = nulliusJson()
+    const json = fixtureGameJson()
     await uploadFile(page, FILENAME, json)
     await expectDataset(page, FILENAME)
     await renameActivePlan(page, 'Kept plan')
@@ -203,7 +202,7 @@ test.describe('startup and data sets', () => {
   })
 
   test('the same name with another mod set is a second upload, told apart by a fingerprint', async ({ page }) => {
-    const json = nulliusJson()
+    const json = fixtureGameJson()
     await uploadFile(page, FILENAME, json)
     await uploadFile(page, FILENAME, withExtraMod(json, 'extra-mod'))
     await expect.poll(async () => (await storedUploads(page)).length).toBe(2)
@@ -214,7 +213,7 @@ test.describe('startup and data sets', () => {
   })
 
   test('a plan whose upload is gone names the file, refuses other files, and opens with the right one', async ({ page }) => {
-    const json = nulliusJson()
+    const json = fixtureGameJson()
     await uploadFile(page, 'mine.json', json)
     await renameActivePlan(page, 'Mine plan')
     await clearUploads(page)
@@ -276,7 +275,7 @@ test.describe('startup and data sets', () => {
 
   test('deleting the last plan of a second game opens the neighbour and removes the upload', async ({ page }) => {
     await selectDataset(page, 'Nullius')
-    await uploadFile(page, 'mine.json', nulliusJson())
+    await uploadFile(page, 'mine.json', fixtureGameJson())
     expect(await storedUploads(page)).toHaveLength(1)
     await deleteActivePlan(page)
     await expectPlanOpen(page)

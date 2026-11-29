@@ -12,7 +12,7 @@ const FIXTURE_PLAN_ID = 'e2e-fixture-plan'
  * The fixture is seeded as the one plan, "Plan 1", of its data set and as the
  * plan the last tab opened; the app opens it at start and loads its data set.
  * The seed runs on every navigation, so a reload shows the fixture again as the
- * only plan and drops the edits made since. Resolves once the plan is open.
+ * only plan and drops the edits made since (`loadPlanObject` with `once: true` is the helper that does not re-seed). Resolves once the plan is open.
  *
  * Plants localStorage with `addInitScript` so it is set before any page
  * script runs, then navigates once. Avoids the goto → evaluate → reload
@@ -33,10 +33,23 @@ export async function loadPlanFixture(
   gameDataSource: 'nullius' | 'kompetenz-seablock' | null = 'nullius',
   opts: { waitForOpen?: boolean } = {},
 ): Promise<void> {
-  const json = fs.readFileSync(planFixturePath, 'utf8')
+  await loadPlanObject(page, JSON.parse(fs.readFileSync(planFixturePath, 'utf8')), gameDataSource, opts)
+}
+
+/**
+ * `loadPlanFixture` for a plan built in the test (that one re-seeds on every navigation; this one does so only without `once`). With `once: true` the seed is written only while there is no plan
+ * list yet, so a reload keeps the plans imported or edited since instead of showing the seed again.
+ */
+export async function loadPlanObject(
+  page: Page,
+  plan: object,
+  gameDataSource: 'nullius' | 'kompetenz-seablock' | null = 'nullius',
+  opts: { waitForOpen?: boolean; once?: boolean } = {},
+): Promise<void> {
   const dataSet = gameDataSource ?? 'nullius'
   await page.addInitScript(
-    ({ listKey, listJson, bodyKey, bodyJson }) => {
+    ({ listKey, listJson, bodyKey, bodyJson, once }) => {
+      if (once && (localStorage.getItem(listKey) !== null || localStorage.getItem(bodyKey) !== null)) return
       localStorage.setItem(listKey, listJson)
       localStorage.setItem(bodyKey, bodyJson)
     },
@@ -47,7 +60,8 @@ export async function loadPlanFixture(
         plans: [{ id: FIXTURE_PLAN_ID, name: 'Plan 1', dataSet, updatedAt: '2026-01-01T00:00:00.000Z' }],
       }),
       bodyKey: planKey(FIXTURE_PLAN_ID),
-      bodyJson: json,
+      bodyJson: JSON.stringify(plan),
+      once: opts.once === true,
     },
   )
   await page.goto('./')

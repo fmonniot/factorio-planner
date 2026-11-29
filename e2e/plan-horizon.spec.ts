@@ -1,15 +1,21 @@
-import { test, expect, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
+import { test, expect } from './support/seededUpload'
 import fs from 'fs'
 import path from 'path'
 import { horizonButton, openHorizonTree, closeHorizonTree } from './support/horizon'
 import { newPlan, switchToPlan } from './support/planMenu'
-import { uploadFile } from './support/uploads'
+import { uploadFile, fixtureGameJson } from './support/uploads'
+import { expectPlanOpen } from './support/appMenu'
 import { sidePanel, selectRow, openMachinePicker } from './support/sidePanel'
 
+const FILENAME = 'game-data-horizon.json'
 const FIXTURE_PATH = path.resolve('e2e/fixtures/game-data-horizon.json')
 
+/** The game data a describe starts with, stored before the app starts (see `seededUpload`). */
+const seeded = (json: string = fixtureGameJson()) => ({ filename: FILENAME, json })
+
 async function upload(page: Page, buffer: Buffer = fs.readFileSync(FIXTURE_PATH)) {
-  await uploadFile(page, 'game-data-horizon.json', buffer.toString())
+  await uploadFile(page, FILENAME, buffer.toString())
 }
 
 const tech = (page: Page, id: string) => page.locator(`[data-tech-id="${id}"]`)
@@ -35,21 +41,28 @@ async function pickerGoalItemIds(page: Page): Promise<string[]> {
   return ids.sort()
 }
 
+test.describe('Plan horizon without technology data', () => {
+  const data = JSON.parse(fixtureGameJson())
+  delete data.technologies
+  delete data.startingRecipes
+  test.use({ seededUpload: seeded(JSON.stringify(data)) })
+
+  test('the horizon flag and the tech tree button are hidden', async ({ page }) => {
+    await page.goto('./')
+    await expectPlanOpen(page)
+    await expect(horizonButton(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Tech tree' })).toHaveCount(0)
+  })
+})
+
 test.describe('Plan horizon', () => {
+  test.use({ seededUpload: seeded() })
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-  })
-
-  test('is hidden when the data set has no technology data', async ({ page }) => {
-    const data = JSON.parse(fs.readFileSync(FIXTURE_PATH, 'utf8'))
-    delete data.technologies
-    delete data.startingRecipes
-    await upload(page, Buffer.from(JSON.stringify(data)))
-    await expect(horizonButton(page)).toHaveCount(0)
+    await expectPlanOpen(page)
   })
 
   test('setting a horizon limits the recipe picker', async ({ page }) => {
-    await upload(page)
     await expect(horizonButton(page)).toHaveAccessibleName('Horizon: none')
     await openHorizonTree(page)
     await tech(page, 'electronics').click()
@@ -60,7 +73,6 @@ test.describe('Plan horizon', () => {
   })
 
   test('the recipe picker can reveal recipes beyond the horizon temporarily', async ({ page }) => {
-    await upload(page)
     const slots = page.locator('[data-testid="recipe-slot"]')
     const beyondBox = page.getByLabel('Beyond research horizon')
 
@@ -88,7 +100,6 @@ test.describe('Plan horizon', () => {
   })
 
   test('setting a horizon limits the goal picker', async ({ page }) => {
-    await upload(page)
     await openHorizonTree(page)
     await tech(page, 'electronics').click()
     await closeHorizonTree(page)
@@ -102,7 +113,6 @@ test.describe('Plan horizon', () => {
   })
 
   test('changing and clearing the target', async ({ page }) => {
-    await upload(page)
     await openHorizonTree(page)
     await tech(page, 'electronics').click()
     await tech(page, 'space-science-pack').click()
@@ -123,7 +133,6 @@ test.describe('Plan horizon', () => {
   })
 
   test('persists across a reload', async ({ page }) => {
-    await upload(page)
     await openHorizonTree(page)
     await tech(page, 'electronics').click()
     await closeHorizonTree(page)
@@ -145,9 +154,10 @@ async function uploadManyTechnologies(page: Page): Promise<string[]> {
 }
 
 test.describe('Horizon popover', () => {
+  test.use({ seededUpload: seeded() })
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-    await upload(page)
+    await expectPlanOpen(page)
   })
 
   test('the dot follows the targets and the popover lists and removes them', async ({ page }) => {
@@ -221,7 +231,7 @@ test.describe('Horizon popover', () => {
 // ---------------------------------------------------------------------------
 
 /** The horizon fixture plus machine, module and beacon items, their recipes and technologies. */
-function machineFixture() {
+function machineFixture(): string {
   const data = JSON.parse(fs.readFileSync(FIXTURE_PATH, 'utf8'))
   const placer = (id: string, name: string, placeResult: string) => ({
     id, name, type: 'item', iconPath: '', hidden: false, subgroup: 'intermediate', order: 'z', placeResult,
@@ -257,7 +267,7 @@ function machineFixture() {
   data.technologies.modules = t('modules', 'Modules', [], ['speed-module', 'beacon'])
   data.startingRecipes.push('assembling-machine')
   data.defaultMachines.crafting = 'assembling-machine-2'
-  return data
+  return JSON.stringify(data)
 }
 
 async function setHorizon(page: Page, ...techIds: string[]) {
@@ -282,9 +292,10 @@ async function addRecipe(page: Page, recipeId: string) {
 
 
 test.describe('Plan horizon: machines and modules', () => {
+  test.use({ seededUpload: seeded(machineFixture()) })
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-    await upload(page, Buffer.from(JSON.stringify(machineFixture())))
+    await expectPlanOpen(page)
   })
 
   test('the default machine follows the horizon', async ({ page }) => {
@@ -378,9 +389,10 @@ test.describe('Plan horizon: machines and modules', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Default machines', () => {
+  test.use({ seededUpload: seeded(machineFixture()) })
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
-    await upload(page, Buffer.from(JSON.stringify(machineFixture())))
+    await expectPlanOpen(page)
     await addGoal(page, 'iron-gear-wheel')
     await addRecipe(page, 'iron-gear-wheel')
   })
@@ -446,8 +458,8 @@ test.describe('Default machines', () => {
 // ---------------------------------------------------------------------------
 
 /** The machine fixture with a burner stone furnace, wood (2 MJ, made by the late `forestry` technology) and coal (4 MJ, no recipe). */
-function fuelFixture() {
-  const data = machineFixture()
+function fuelFixture(): string {
+  const data = JSON.parse(machineFixture())
   data.machines['stone-furnace'] = {
     ...data.machines['stone-furnace'], energyType: 'burner', fuelCategories: ['chemical'], effectivity: 1,
   }
@@ -460,13 +472,14 @@ function fuelFixture() {
     ...data.recipes['iron-gear-wheel'], id: 'wood', name: 'wood', ingredients: [], products: [{ itemId: 'wood', type: 'item', amount: 1 }],
   }
   data.technologies.forestry = { id: 'forestry', name: 'Forestry', prerequisites: [], unlockedRecipes: ['wood'], iconPath: '' }
-  return data
+  return JSON.stringify(data)
 }
 
 test.describe('Plan horizon: default fuel', () => {
+  test.use({ seededUpload: seeded(fuelFixture()) })
   test('a burner row burns the cheapest fuel inside the horizon', async ({ page }) => {
     await page.goto('./')
-    await upload(page, Buffer.from(JSON.stringify(fuelFixture())))
+    await expectPlanOpen(page)
     await setHorizon(page, 'electronics', 'smelting')
     await addGoal(page, 'iron-plate')
     await addRecipe(page, 'iron-plate')
