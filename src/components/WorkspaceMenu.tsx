@@ -21,11 +21,15 @@ import { LayersIcon, ChevronDownIcon, DownloadIcon, UploadIcon } from './icons'
 // ---------------------------------------------------------------------------
 
 async function exportPlan(): Promise<SaveResult> {
-  const appState = selectAppState(useBlockStore.getState())
-  const status = useGameDataStore.getState().status
-  if (status.type !== 'loaded') return { type: 'ok' } // The item is disabled outside the editor.
-  const json = exportPlanJson(appState, makeDataSetStamp(status.sourceId, dataSetName(status.sourceId), status.gameData.factorioVersion))
-  return savePlanFile(json, exportFileName(selectActivePlanEntry(usePlansStore.getState())?.name ?? '', new Date()))
+  try {
+    const appState = selectAppState(useBlockStore.getState())
+    const status = useGameDataStore.getState().status
+    if (status.type !== 'loaded') return { type: 'ok' } // The item is disabled outside the editor.
+    const json = exportPlanJson(appState, makeDataSetStamp(status.sourceId, dataSetName(status.sourceId), status.gameData.factorioVersion))
+    return await savePlanFile(json, exportFileName(selectActivePlanEntry(usePlansStore.getState())?.name ?? '', new Date()))
+  } catch (e) {
+    return { type: 'error', message: e instanceof Error ? e.message : 'The plan could not be exported.' }
+  }
 }
 
 /** The editor-only part of the menu: it needs game data, and the editor view guarantees it. */

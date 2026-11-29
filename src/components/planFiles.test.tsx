@@ -33,6 +33,11 @@ describe('savePlanFile', () => {
     expect(invoke).not.toHaveBeenCalled()
   })
 
+  it('returns an error result when the browser download throws', async () => {
+    URL.createObjectURL = vi.fn(() => { throw new Error('no blob') })
+    expect(await savePlanFile('{}', 'plan.json')).toEqual({ type: 'error', message: 'no blob' })
+  })
+
   it('takes the browser path when the global is not what the app writes', async () => {
     vi.stubGlobal('__FACTORIO_PLANNER_DESKTOP__', {})
     expect(await savePlanFile('{}', 'plan.json')).toEqual({ type: 'ok' })

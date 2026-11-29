@@ -103,6 +103,15 @@ fn write_plan(path: &std::path::Path, contents: &str) -> Result<(), String> {
     std::fs::write(path, contents).map_err(|e| format!("Could not write {}: {e}", path.display()))
 }
 
+/// The path with `.json` appended when it has no extension at all (GTK and portal dialogs do not add the filter's);
+/// an extension of any kind is left alone.
+fn with_json_extension(mut path: std::path::PathBuf) -> std::path::PathBuf {
+    if path.extension().is_none() {
+        path.set_extension("json");
+    }
+    path
+}
+
 /// Asks where to save the export (native "Save as", suggesting `file_name` in the downloads folder, .json filter), then writes it.
 /// `Ok(None)` when the player cancels. Async because the blocking dialog must not run on the main thread (a sync command would
 /// deadlock).
@@ -125,7 +134,7 @@ async fn save_plan_file(
     let Some(chosen) = dialog.blocking_save_file() else {
         return Ok(None);
     };
-    let path = chosen.into_path().map_err(|e| e.to_string())?;
+    let path = with_json_extension(chosen.into_path().map_err(|e| e.to_string())?);
     write_plan(&path, &contents)?;
     Ok(Some(path.display().to_string()))
 }
@@ -175,6 +184,23 @@ mod tests {
             bridge_port,
             ..Config::default()
         }
+    }
+
+    #[test]
+    fn json_is_appended_only_to_a_path_without_an_extension() {
+        use std::path::PathBuf;
+        assert_eq!(
+            with_json_extension(PathBuf::from("/a/plan")),
+            PathBuf::from("/a/plan.json")
+        );
+        assert_eq!(
+            with_json_extension(PathBuf::from("/a/plan.json")),
+            PathBuf::from("/a/plan.json")
+        );
+        assert_eq!(
+            with_json_extension(PathBuf::from("/a/plan.txt")),
+            PathBuf::from("/a/plan.txt")
+        );
     }
 
     #[test]

@@ -20,11 +20,11 @@ function downloadInBrowser(json: string, fileName: string): void {
  * `save_plan_file` command, which also writes the file). Cancelling the dialog is a success that saves nothing.
  */
 export async function savePlanFile(json: string, fileName: string): Promise<SaveResult> {
-  if (readDesktopHost() === undefined) {
-    downloadInBrowser(json, fileName)
-    return { type: 'ok' }
-  }
   try {
+    if (readDesktopHost() === undefined) {
+      downloadInBrowser(json, fileName)
+      return { type: 'ok' }
+    }
     // Imported on demand so that a browser never loads it.
     const { invoke } = await import('@tauri-apps/api/core')
     await invoke<string | null>('save_plan_file', { fileName, contents: json })
