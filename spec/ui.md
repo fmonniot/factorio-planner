@@ -13,25 +13,24 @@ behind each feature so you can find it.
 
 `src/main.tsx`, in order:
 
-1. Restores the rate unit (`loadPersistedUiState`, `src/store/uiStore.ts`). The
-   plan is not loaded yet: it belongs to a game data set, which is only known once
-   data has loaded (see [Game data set](#game-data-set)). Until then the
-   table shows "Load game data to begin", the summary strip is hidden and the block
-   tabs are disabled, so no edit can land in the wrong plan.
+1. Restores the rate unit (`loadPersistedUiState`, `src/store/uiStore.ts`).
 2. Starts auto-saving (`initAppStatePersistence`, `src/store/persistence.ts`): it first
    moves plans stored by older versions into the plan list (`migratePlanStorage`, see
    [data-model.md](data-model.md#app-state-persisted)) and reads the list, then saves on
-   every change and subscribes to the game data store so the loaded data set's plan
-   is swapped in when a data set finishes loading.
+   every change and merges the list other tabs write. It opens nothing and does not watch the
+   game data store. Then `openStartPlan()` opens the plan the last tab had open (the stored
+   `lastPlanId`), else the most recently changed one (the first listed on a tie), which loads that
+   plan's game data set (see [Game data set](#game-data-set)). A first visit has no plan, so nothing opens
+   and the table shows "Load game data to begin". While a plan opens, `FactoryShell` shows its opening
+   screen (`plansStore.opening`, `OpeningScreen`) in place of the summary and the table, and the top bar
+   hides the block tabs and the Add block, factory overview, horizon, tech tree and undo tools, so no
+   edit can land in the wrong plan; the first paint of a returning visit is that screen.
 3. Wires the solver (`wireSolver`, `src/store/solverStore.ts`): any change to the
    block store or the game data schedules a re-solve after a 150 ms debounce; only
    blocks whose plan, supply or game data changed are solved again, the others keep
    their previous result. A block with nothing to make (no product with extra output and no request) or no recipe nodes gets an empty
    result without calling the solver.
 4. Mounts `FactoryShell`.
-
-Game data is not loaded at startup unless a dataset was chosen in an earlier
-session (see [Game data set](#game-data-set)).
 
 ---
 
@@ -113,22 +112,35 @@ Switching the active block has the effects of a tab click: the summary's open de
 
 The plans (a "plan" is everything for one game data set: the block tabs, their contents and the
 horizon) are the first section of the [workspace menu](#workspace-menu); `usePlanSection`
-(`PlanMenu.tsx`) renders it and owns its dialogs. The section appears once a data set is active
+(`PlanMenu.tsx`) renders it and owns its dialogs. The section is present whenever the list has a plan
 and holds:
 
-- a "Plans" heading and a group of one radio item per plan of the loaded data set, the active
-  one checked; picking one switches to it;
+- a "Plans" heading and a group of one radio item per plan of the whole list, whatever its game
+  data set, the open one checked (while a plan opens, the plan being opened is checked). Each item's
+  accessible name is the plan's name and its description is a badge at its right
+  (`data-testid="plan-data-set"`, `dataSetBadge`): Nullius, Seablock, the uploaded file name (with the
+  fingerprint in brackets when two listed uploads share a name) or "Unknown game". Picking one opens
+  it (`openPlan`), which loads its data set first when that is not the loaded one; items are never
+  disabled; a refused pick (the plan was deleted elsewhere) opens the "Plan action failed" dialog;
 - a row of four action tiles, **New**, **Rename**, **Duplicate** and **Delete** (accessible
-  names `New plan`, `Rename plan`, `Duplicate plan`, `Delete plan`), which act on the active plan.
-  The plan radio items and the tiles are disabled until game data has loaded.
+  names `New plan`, `Rename plan`, `Duplicate plan`, `Delete plan`). **New** is always enabled and
+  opens the New plan dialog; the other three act on the open plan and are disabled until a plan is
+  open with its game data loaded (not while one opens).
 
-Plan state lives in `plansStore.ts` (plan list and active plan) and the actions in
-`persistence.ts`.
+Plan state lives in `plansStore.ts` (plan list, the open plan, the loaded data set and `opening`) and
+the actions in `persistence.ts`.
 
-- **Default names.** A first visit to a data set starts with "Plan 1"; **New plan** adds an empty plan
-  named "Plan N" (N is the count of that data set's plans plus one, increased until the name is
-  unused; another data set's plans do not count). No name is asked for. Names need not be unique.
-  New plans go to the end of the stored list.
+- **New plan dialog** (`NewPlanDialog.tsx`, a modal titled "New plan" asking "Which game is the plan
+  for?"): the shared `DataSetChoice` (the bundled data sets with their versions, one button per stored
+  upload and **Upload game data…**) and **Cancel**. A pick creates an empty plan for that game
+  (`createPlanFor`) and opens it; a file chosen through **Upload game data…** is validated and stored
+  first (an invalid one shows its reason in the dialog and nothing is stored), then the plan is
+  created and the file loaded again, so a re-upload replaces the stored content. The dialog closes
+  once the plan opens, fails to load (its opening screen says why) or is superseded.
+- **Default names.** A new plan is named "Plan N" (N is the count of all plans plus one, increased
+  until the name is unused; the data set does not matter, since the list is flat). A first visit
+  starts with "Plan 1". No name is asked for. Names need not be unique. New plans go to the end of
+  the stored list.
 - **Rename** opens a dialog with a "Plan name" field, pre-filled and selected; Enter or
   **Rename** saves, Escape or **Cancel** closes it, and **Rename** is disabled while the trimmed
   name is empty. Names are trimmed and cut to 60 characters. The same dialog component
@@ -139,18 +151,19 @@ Plan state lives in `plansStore.ts` (plan list and active plan) and the actions 
   solver results and undo history are keyed by block id), with connections and the active block
   pointing into the copy.
 - **Delete** asks "Delete plan "<name>"?" (the block count, that it cannot be undone and to
-  export first; plus "An empty plan replaces it." for the only plan) with **Cancel** and
-  **Delete plan**. Deleting the active plan activates the next one (else the previous one).
-  Deleting a data set's only plan is allowed and leaves an empty "Plan 1" of that data set.
-  Plans of other data sets are never touched or counted.
+  export first; plus "An empty plan replaces it." when the list has one plan) with **Cancel** and
+  **Delete plan**. Deleting the open plan opens the next plan in list order (else the previous one),
+  which may belong to another game data set and then loads behind its loading screen; deleting the only
+  plan leaves an empty "Plan 1" of the same data set. Deleting the last plan that uses an upload
+  removes the upload (see [Game data set](#game-data-set)).
 - Creating, duplicating and switching save the current plan first, so nothing is lost, and
   clear the undo history. Each plan records when its content last changed. On a visit the plan
-  the last tab opened is restored; when a data set is loaded in a running tab, that tab's last plan in
-  it is restored, else the last plan opened if it belongs to the data set, else its most recently
-  edited plan. See [Game data set](#game-data-set) for storage.
+  the last tab opened is restored, else the most recently edited one. See
+  [Game data set](#game-data-set) for storage.
 - **Several tabs.** Plans created, renamed or deleted in another tab show up in the list without
-  a reload; each tab keeps its own active plan, unless another tab deleted it, in which case the
-  tab switches to the neighbouring plan. Editing the same plan in two tabs is last write wins.
+  a reload; each tab keeps its own open plan, unless another tab deleted it, in which case the
+  tab opens the neighbouring plan of the whole list (loading its data set when it differs; a fresh "Plan 1"
+  of the open data set when no plan is left). Editing the same plan in two tabs is last write wins.
 
 ### Block tabs
 
@@ -536,28 +549,30 @@ near-full-screen modal (Escape, the backdrop and **Close** dismiss it). The moda
 
 `WorkspaceMenu` (`WorkspaceMenu.tsx`) is the button at the right end of the top bar
 (`aria-haspopup="menu"`, `aria-expanded`). It merges the plan list and the app-level entries and is
-never disabled, since the game data group must stay reachable. The trigger shows a layers icon, the
-active plan's name and a sub-line, and a chevron:
+never disabled. The trigger shows a layers icon, the name of the plan the screen is about (the one
+being opened, else the open one) and a sub-line, and a chevron:
 
 | State | Top line | Sub-line | Accessible name |
 |---|---|---|---|
-| No data set chosen yet | Choose game data | none | `Choose game data` |
-| Loading | active plan name, else "Choose game data" | Loading… | `Plan: <name>, loading` (or `Choose game data, loading`) |
-| Error | active plan name, else "Choose game data" | Error loading data (red; the tooltip carries the error message) | `Plan: <name>, error loading data` (or `Choose game data, error loading data`) |
-| Loaded | active plan name | data set label: Nullius, Seablock or the uploaded file name | `Plan: <name>` |
+| No plan yet (first visit) | Choose game data | none | `Choose game data` |
+| Plan opening, its game data loading | plan name | Loading… | `Plan: <name>, loading` |
+| Plan failed to load | plan name | Error loading data (red; the tooltip carries the error message) | `Plan: <name>, error loading data` |
+| Plan's upload is not stored | plan name | File needed (red) | `Plan: <name>, game data file needed` |
+| Plan has no game | plan name | Choose its game (red) | `Plan: <name>, choose its game` |
+| Open | plan name | the plan's data set: Nullius, Seablock or the uploaded file name | `Plan: <name>` |
+
+With no plan, a game data store that is loading or failed still gives `Choose game data, loading` and
+`Choose game data, error loading data`.
 
 While the in-game viewer connection is on, a status dot (`viewer-dot`) sits on the trigger's top-right corner and `. In-game viewer: <badge label>` is appended to the accessible name (for example `Plan: Main. In-game viewer: Connected`); both are absent while the connection is off.
 
 It opens a panel named "Plan and game data", in order:
 
-- the [Plans](#plans) section (heading, plan radio items, action tiles), only when a data set is
-  active;
-- a separator, then a **Game data** group: **Nullius**, **Seablock**, one item per stored upload
-  (labelled with its file name) and **Upload file…**; the current data set is the checked item (see
-  [Game data set](#game-data-set)). The radio items carry their label as `aria-label`;
-- a separator, then the **In-game viewer** submenu item (see [In-game viewer](#in-game-viewer)) and another separator;
-- only once game data is loaded: the **Default machines** submenu item (see below) and another separator;
-- **Export plan** and **Import plan…** (see [Export and import plan](#export-and-import-plan)).
+- the [Plans](#plans) section (heading, plan radio items, action tiles), when the list has a plan, and a
+  separator after it;
+- the **In-game viewer** submenu item (see [In-game viewer](#in-game-viewer)) and a separator;
+- only once the open plan's game data is loaded: the **Default machines** submenu item (see below) and another separator;
+- **Export plan** (disabled while a plan opens) and **Import plan…** (see [Export and import plan](#export-and-import-plan)).
 
 The trigger, panel, keyboard handling and focus rules are the shared `MenuButton` component
 (`MenuButton.tsx`), which takes optional `triggerClassName`, `caret`, `panelClassName` and
@@ -595,16 +610,8 @@ captures it on mount and clears it.
 persisted, never cleared; `seq` changes on every request) to show a production-table row,
 see [Recipe rows](#recipe-rows).
 
-Each bundled data set's radio item shows its version after the name (the version of the mod it is named
-after, `SERVER_DATASETS[].mod`) and carries a second line, "Factorio <version> · N mods · N recipes"
-(singular for 1; both are `aria-describedby`, so they are its accessible description; the tooltip lists the
-mod names). Mods are the `modSet` entries other than `base`, `elevated-rails`, `quality` and `space-age`;
-recipes are the non-hidden ones. They show whether or not the data set is loaded: a data set that is not
-loaded reads them from its `info.json` (`useDataSetInfos`, which reads both on first use and keeps what it
-read), fetched only while the menu is open (`GameDataGroup`), so the lines appear a moment after the menu
-does; the checked one uses the loaded data, which is the same bundle. An info that cannot be read leaves
-that data set without the lines. The checked upload's item has the line once loaded and no version, since
-a custom export has no info.json.
+The bundled data sets' versions and the stored uploads are listed by the shared `DataSetChoice` component (see
+[Game data set](#game-data-set)), in the New plan dialog and on the first-visit and unknown-game screens, not in the menu.
 
 **Context menus.** `RowActionsMenu`, `ConnectionMenu` and the block tab menu are portalled `role="menu"` panels that do not take focus when they open. `useMenuKeyboard(ref, onClose, { grid? })` (`factory/`) binds a document keydown (capture) listener while one is mounted: the first ArrowDown enters at the first enabled item and the first ArrowUp at the last, then Up, Down, Home and End walk the enabled items (`menuitem`, `menuitemcheckbox` and `menuitemradio` buttons; `ITEM_SELECTOR`) and wrap; with `grid` (a selector) the items it matches form a 2-D grid after the list (the block tab menu's colour cells). Tab calls `onClose` without preventing the key, after giving focus back to where it was when the menu opened. Escape stays with each menu's own handler.
 
@@ -623,16 +630,16 @@ because of a click, leaving with the mouse closes it after the same delay and mo
 item; a flyout focused with the keyboard stays open. ArrowRight opens and ArrowLeft closes the flyout
 although it opens to the item's left (the usual menu convention).
 
-Opening with the keyboard (Enter, Space or ArrowDown) focuses the first checked item (the active plan, else the checked data set; failing that the first
+Opening with the keyboard (Enter, Space or ArrowDown) focuses the first checked item (the plan shown; failing that the first
 enabled item). ArrowUp focuses the last enabled item. Opening with the mouse leaves focus on the
 button, so only the hovered row looks active. Arrow keys move between enabled items and wrap;
 Home / End jump to the ends; Tab closes the menu. Apart from Escape, these keys are only taken
 while focus is inside the menu or on its button. Escape closes it and
 returns focus to the button; it is handled in the capture phase and prevented, so it does not
 also clear a summary pane selection. A click outside closes it; a click on the button toggles.
-The hidden data-set file input, the data-set auto-load on page load and the import dialogs live in
-`WorkspaceMenu` itself rather than in the panel, so they keep working after the panel closes (the file
-pick and the confirmation dialog are asynchronous).
+The plan and import dialogs live in `WorkspaceMenu` (and `usePlanSection`) rather than in the panel, so they
+keep working after the panel closes (the file pick and the confirmation dialog are asynchronous). The menu holds no
+data set state: opening a plan loads its data set, and nothing is loaded when the page mounts.
 
 ### Export and import plan
 
@@ -655,8 +662,8 @@ but never compared, so two data sets with equal mods count as the same. A file w
 malformed one) skips the mismatch check, and its unknown-ids paragraph ends with "The plan may have been made for another data set."
 
 The **Import plan…** item (`usePlanImport` in `WorkspaceMenu.tsx`) loads such a file back **as a new plan**; the
-current plan is kept. It is disabled until game data has loaded, because the plans belong to the current
-data set. Importing has two phases. First `checkPlanImport` (`src/store/persistence.ts`) parses and
+current plan is kept. It is disabled until the open plan's game data has loaded (and while a plan opens), because the imported plan
+belongs to the loaded data set. Importing has two phases. First `checkPlanImport` (`src/store/persistence.ts`) parses and
 validates the file without touching the store: malformed JSON, a schema failure, a plan with no blocks
 ("The plan contains no blocks.") or a duplicated block, sub-plan or node id (ids must be unique per
 block; e.g. `Duplicate block id "b1".`) opens an error dialog; an `activeBlockId` that matches no block
@@ -689,61 +696,64 @@ and clears the undo history; autosave persists it. The file input is created on 
 
 ### Game data set
 
-The workspace menu's Game data group (`useGameDataSource` in `WorkspaceMenu.tsx`) is a set of radio items:
+A plan belongs to the data set whose source id it records: the bundled data set's id, or
+`custom:<filename>#<fingerprint>` for an upload, where the fingerprint is a short hash of the data's `modSet`, so
+uploads with different names or different mod sets do not share a plan (two files with the same name and the
+same mod set are the same upload). The player never picks a data set on its own: **opening a plan loads its data
+set** (`openPlan`, `src/store/persistence.ts`), and the menu has no Game data group. The bundled sets are served
+from `public/data/<dataset>/game-data.json`; the choice remembered in `factorio-planner:game-data-source` is gone:
+the app neither reads nor writes that key (the migration of older layouts still reads it, and it is left in
+storage).
 
-- the bundled datasets, **Nullius** and **Seablock** (served from
-  `public/data/<dataset>/game-data.json`);
-- **Upload file…**, which opens a file chooser for a custom `game-data.json`;
-- one item per stored upload, labelled with its file name (with the fingerprint in brackets when two
-  stored uploads share a name), listed by name below the bundled data sets.
+**Opening a plan.** When the plan's data set is already the loaded one, it opens at once (the open plan is
+saved first, the block store is replaced by the plan's stored content, `lastPlanId` is written). Otherwise
+`plansStore.opening` is set first, so the editor is replaced by a state screen and nothing is autosaved, and the data set
+loads; when it has loaded, the plan swaps in. The loaded data set and the open plan change together, at the swap.
+A second open while one is loading takes over: the earlier one resolves "superseded" and touches nothing. Opening the
+plan that is already open does nothing (the undo history stays). The screens (`OpeningScreen`, `data-testid="plan-opening"`):
 
-Picking the checked data set again loads nothing, unless its last load failed (then it retries), but it still cancels an upload pick that is waiting on its read.
-Each bundled item shows its data set's version and mod and recipe counts, loaded or not (see
-[Workspace menu](#workspace-menu)); the checked upload shows the same line once loaded. Picking
-a bundled data set remembers the choice in `localStorage` and clears nothing: stored uploads and
-every plan stay. Picking an upload forgets the bundled choice and loads the stored file. Picking a
-data set before the stored uploads have been read abandons that pending read, and a later pick wins
-over an earlier one whose read ends after it.
+- **Loading:** "Loading <game>…" with the plan's name beneath.
+- **Failed load** (an HTTP error on the bundle, "Could not load the game data (HTTP 404)", a validation failure, an
+  unreadable stored upload, or the "Close the other Factorio Planner tabs" hint when another tab blocks the database
+  upgrade): the message, **Retry**, and an "Other plans" list (one button per other plan, with its game) to get out.
+  Nothing stored changes.
+- **Missing upload** (the plan's upload is not in this browser's IndexedDB): "This plan needs the game data file
+  "<name>", which is not stored in this browser." with **Upload file…** and the same "Other plans" list. A file is accepted
+  only when its source id equals the plan's exactly (file name and mod set), then it is stored and the plan opens
+  with it. Otherwise nothing is stored and the reason shows: `This plan was made with "a.json"; the file you picked
+  is called "b.json".`, or `"a.json" has a different mod set than the file this plan was made with.`, or the
+  load error of an unreadable file.
+- **Unknown game** (a plan with no data set: an oldest-layout plan with no stored choice, or one rebuilt from an
+  unreadable list): "Which game is this plan for?" and `DataSetChoice`; the pick is stamped on the plan and opens it.
+
+**First visit.** With no plan, nothing loads and the table lists the same `DataSetChoice` (`DataSetPicker`, headed
+"Load game data to begin"). Picking a game there creates "Plan 1" for it and opens it; **Upload game data…** stores
+the file and creates a plan for it. A phase of the plans-first work later replaces this screen with the plan library.
+
+**`DataSetChoice`** (`DataSetChoice.tsx`) is the list of games shared by the New plan dialog, the first-visit
+screen and the unknown-game screen: one full-width button per bundled data set (`aria-label` is its label, with the
+version of the mod the data set is named after and a line "Factorio <version> · N mods · N recipes", read from its
+`info.json` through `useDataSetInfos`; mods are the `modSet` entries other than `base`, `elevated-rails`, `quality`
+and `space-age`, recipes the non-hidden ones; one whose info cannot be read is listed without), one per stored
+upload (labelled with its file name, and its fingerprint in brackets when two uploads share a name), and
+**Upload game data…**, which takes a `game-data.json` (an invalid file shows its reason in an alert line and nothing
+is stored; a failure to read the stored uploads shows the hint to close the other tabs).
+
+**Memory.** Switching data sets reloads the target set and keeps nothing: `status` drops the previous `GameData`
+when it starts loading, and no parsed set is cached. Switching back costs one fetch (the browser's HTTP cache)
+or one IndexedDB read plus the parse, behind the loading screen.
 
 An uploaded file is stored in IndexedDB (database `factorio-planner` version 2, object store
 `game-data`) under its source id `custom:<filename>#<fingerprint>` as `{ json, filename, uploadedAt }`,
-and is validated first: an invalid file is not stored and shows "Error loading data". Uploading a file
-whose name and mod set give an id that is already stored replaces its content for every plan that
-uses it; a different mod set or file name makes a new upload next to the others. A failure to store
-the file shows the same "Error loading data" label and leaves the previous choice checked. A file stored while a
-later pick took over is not loaded, but it is listed. When another tab blocks the database upgrade, reading the
-stored uploads (at the start or when the menu lists them) shows "Error loading data" with the hint to close the
-other tabs. An upload
-is deleted with the last plan that uses it, after the stored plan list is read again inside the
-database request that deletes it (so a plan another tab just added keeps it); a list that is missing
-or unreadable, and a memory-only plan of this tab, count as use. Deleting a data set's only plan
-leaves a fresh "Plan 1", so nothing in the interface reaches that clean-up yet.
+and is validated first: an invalid file is not stored. Uploading a file whose name and mod set give an id that is
+already stored replaces its content for every plan that uses it; a different mod set or file name makes a new upload
+next to the others. An upload is deleted with the last plan that uses it, after the stored plan list is read again
+inside the database request that deletes it (so a plan another tab just added keeps it); a list that is missing or
+unreadable, and a memory-only plan of this tab, count as use. Deleting the last plan that uses an upload, while
+other plans remain, removes it; deleting the only plan overall leaves a fresh "Plan 1" of the same data set, which
+keeps it.
 
-When nothing remembers a bundled choice, the start loads the upload of the last opened plan (the
-stored list's `lastPlanId`), else the first stored upload by name. With neither, no item is
-checked, nothing is loaded and the table lists the bundled data sets, one full-width button each (`DataSetPicker`), with the version of the mod the data set is named after and the same line the menu shows (Factorio version, mod and recipe counts), read from the data set's `info.json` (a data set whose info cannot be read is listed without; a pick there is the same as picking in the menu, through `uiStore.dataSetRequest`), with a line saying that game data exported from the player's own mods goes through **Upload file…** in the workspace menu (so it is not taken for a plan export), whose button reads "Choose game data". While a data set loads the buttons are disabled, and after a failed load the error shows above them and a button retries. "Loading…"
-or "Error loading data" shows as the button's sub-line while loading or after a validation
-failure or an HTTP error on the bundle ("Could not load the game data (HTTP 404)"; the tooltip carries the error message).
-
-The menu lists the loaded data set's plans (see [Plans](#plans)). When a data set finishes loading and
-differs from the previous one, one of its plans replaces the one on screen (this tab's last plan in it,
-else the last plan opened if it belongs to it, else its most recently edited plan; an empty "Plan 1"
-is added when it has none); switching back restores the earlier data set's plan. Plans made before a
-data set was known join the first data set loaded. A plan belongs to the data set whose source id it
-records: the bundled data set's id for a bundled
-dataset, or `custom:<filename>#<fingerprint>` for an
-upload, where the fingerprint is a short hash of the data's `modSet`, so uploads
-with different names or different mod sets do not share a plan (two files with the
-same name and the same mod set are the same upload).
-Reloading the same data set does not reset the plan, and a failed load leaves the
-current plan untouched.
-
-Uploads are kept side by side, and so are their plans: activating an upload or a bundled data set
-removes no plans.
-
-Legacy data-set id. A `kompetenz-seablock/` value stored in `localStorage` by
-older versions is normalised to `kompetenz-seablock` and rewritten on load; if the
-rewrite fails (quota full, storage blocked) the normalised id is still used.
+Legacy data-set id. A plan stamped `kompetenz-seablock/` (older versions) is normalised to `kompetenz-seablock` when it opens.
 
 **Storage.** One list key, `factorio-planner:plans`, holds `{ lastPlanId, plans: [{ id, name, dataSet,
 updatedAt }] }` for every data set, and one key per plan, `factorio-planner:plan:<planId>`, holds that
@@ -751,7 +761,7 @@ plan's `AppState` (the autosave writes to the open one and stamps its `updatedAt
 changed; switching tabs alone does not save). A stored plan that fails validation is not overwritten:
 its raw value is first copied to `<planKey>:corrupt`, and the plan starts empty (it stays in the list).
 An unreadable list is moved to `<listKey>:corrupt` and rebuilt from the plan keys found (named "Plan 1",
-"Plan 2", …, for no data set until one is loaded). Tabs share the list and merge each other's changes
+"Plan 2", …, for no data set: each asks which game it is for when opened). Tabs share the list and merge each other's changes
 (see [data-model.md](data-model.md#app-state-persisted)).
 
 **Migration.** Older versions kept one index per data set and one key per plan, before that one plan

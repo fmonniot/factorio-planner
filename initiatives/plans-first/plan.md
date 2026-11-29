@@ -87,12 +87,13 @@ Each phase is one pull request, with its spec, README and e2e updates.
 
 ### Phase 3 — the plan loads its game data
 
-- [ ] `openPlan(planId)`: load the plan's data set if it is not loaded, then swap in the plan. The mount-time auto-load in `useGameDataSource` becomes "open `lastPlanId`" and leaves the menu.
-- [ ] The persistence's subscription to the game data store goes; nothing activates a data set except opening a plan.
-- [ ] The workspace menu lists every plan with its data-set badge; the Game data group goes. **New plan** asks which game (bundled, stored uploads, upload).
-- [ ] Loading, failed-load and missing-upload states in place of the editor.
-- [ ] `factorio-planner:game-data-source` is no longer read or written.
-- [ ] Specs: ui.md "Startup", "Plans", "Workspace menu", "Game data set"; README "Using the planner".
+- [x] `openPlan(planId)`: load the plan's data set if it is not loaded, then swap in the plan. The mount-time auto-load in `useGameDataSource` becomes "open `lastPlanId`" (`openStartPlan`) and leaves the menu.
+- [x] The persistence's subscription to the game data store goes; nothing activates a data set except opening a plan.
+- [x] The workspace menu lists every plan with its data-set badge; the Game data group goes. **New plan** asks which game (bundled, stored uploads, upload).
+- [x] Loading, failed-load and missing-upload states in place of the editor (and the "which game is this plan for?" state of a plan with no data set).
+- [x] `factorio-planner:game-data-source` is no longer read or written (only the migration of older layouts reads it, and the key is left in storage).
+- [x] Specs: ui.md "Startup", "Plans", "Workspace menu", "Game data set"; README "Using the planner".
+  - First visit: the empty-table `DataSetPicker` and its "Load game data to begin" text stay until phase 4; its list became the shared `DataSetChoice`, which the New plan dialog also uses. A pick there creates "Plan 1" and opens it.
 
 ### Phase 4 — library and editor
 
@@ -112,13 +113,16 @@ Each phase is one pull request, with its spec, README and e2e updates.
 ## Tests
 
 - Unit: the migration (each old layout, partial failures), the merged list across tabs, upload clean-up racing another tab, `openPlan` when the load fails or is superseded by a second open.
-- e2e: `plans.spec.ts`, `game-data-source.spec.ts`, `game-data-switch.spec.ts`, `plan-import.spec.ts` and `app-menu.spec.ts` change with the phases. New cases: first visit lands on the empty library; New plan on Seablock then on Nullius, switching between them from the menu; two uploads each with a plan, reload, both open; deleting the last plan returns to the library and survives a reload; importing a Seablock-stamped file while a Nullius plan is open; a plan whose upload was removed asks for the file; a stored layout from the previous version migrates (seeded `localStorage` in the spec).
+- e2e: `plans.spec.ts`, `startup-data-sets.spec.ts` (formerly `game-data-source.spec.ts`), `game-data-switch.spec.ts`, `plan-import.spec.ts` and `app-menu.spec.ts` change with the phases. New cases: first visit lands on the empty library; New plan on Seablock then on Nullius, switching between them from the menu; two uploads each with a plan, reload, both open; deleting the last plan returns to the library and survives a reload; importing a Seablock-stamped file while a Nullius plan is open; a plan whose upload was removed asks for the file; a stored layout from the previous version migrates (seeded `localStorage` in the spec).
 
 ## What happens to PR #451
 
 Close it in favour of this initiative. Phase 4 takes its goal (deleting the last plan leaves no plan open, survives a reload, several tabs follow) and its e2e cases; `NoPlanScreen` is replaced by the library, and the placeholder block it hid is not needed once the editor only mounts with a plan.
 
+## Resolved
+
+- **Memory when switching data sets.** Keep nothing, add no cache. Measured in node on Seablock (3.5 MB Nullius, 4.8 MB Seablock of JSON): about 22-26 ms for `importGameData` and 26-40 ms for the validation parse, the latter paid only on upload, not when reopening a plan. Switching back costs one fetch (the HTTP cache) or one IndexedDB read plus the parse, behind a "Loading …" screen; holding a `GameData` per set would roughly double memory to save a fraction of a second. `status` drops the old `GameData` when it moves to `loading`.
+
 ## Open questions
 
-- **Memory when switching data sets.** The bundles are 3.5 MB (Nullius) and 4.8 MB (Seablock) of JSON. Keeping the previous `GameData` parsed in memory would make switching back instant; measure the parse and validation time on Seablock before deciding, in phase 3.
 - **Library details.** Whether rows show more than name, badge and last edit (block count, the first block's product icon) can wait for phase 4.

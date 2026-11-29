@@ -16,19 +16,59 @@ export async function closeAppMenu(page: Page): Promise<void> {
   await expect(appMenu(page)).toBeHidden()
 }
 
-/** Pick a bundled data set and wait for it to load. */
-export async function selectDataset(page: Page, label: 'Nullius' | 'Seablock'): Promise<void> {
-  const menu = await openAppMenu(page)
-  await menu.getByRole('menuitemradio', { name: label, exact: true }).click()
-  await expect(menu).toBeHidden()
-  await expect(page.getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
+/** Wait until the start has settled on the first-visit screen or on a plan (it may still be loading its data set). */
+export async function appStarted(page: Page): Promise<void> {
+  await expect(page.getByText('Load game data to begin').or(page.getByRole('button', { name: /^Plan: / }))).toBeVisible({ timeout: 15000 })
 }
 
-/** Assert the checked data set (null: none) via the menu's radio items; leaves the menu closed. */
+/** Wait until no plan is opening (the data set loaded, or the editor is showing) and the first-visit picker is gone. */
+async function expectOpened(page: Page): Promise<void> {
+  await expect(page.getByTestId('plan-opening')).toBeHidden({ timeout: 15000 })
+  await expect(page.getByText('Load game data to begin')).not.toBeVisible({ timeout: 15000 })
+}
+
+/**
+ * Work on a plan of a bundled data set and wait for it to load. On a first visit this picks the game in the start
+ * screen (which makes "Plan 1"); otherwise it opens the first plan of that game from the menu, and makes a new one
+ * when there is none.
+ */
+export async function selectDataset(page: Page, label: 'Nullius' | 'Seablock'): Promise<void> {
+  await appStarted(page)
+  if (await page.getByText('Load game data to begin').isVisible()) {
+    await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: label, exact: true }).click()
+    await expectOpened(page)
+    return
+  }
+  const menu = await openAppMenu(page)
+  const item = menu.getByRole('menuitemradio').filter({ has: page.locator('[data-testid="plan-data-set"]', { hasText: new RegExp(`^${label}$`) }) }).first()
+  if (await item.count() > 0) {
+    await item.click()
+    await expect(menu).toBeHidden()
+  } else {
+    await closeAppMenu(page)
+    await newPlan(page, label)
+  }
+  await expectOpened(page)
+}
+
+/** Make a new plan for a game (a bundled data set's label, or a stored upload's file name) through the menu's New plan dialog, and wait for it to open. */
+export async function newPlan(page: Page, label: string): Promise<void> {
+  const menu = await openAppMenu(page)
+  await menu.getByRole('menuitem', { name: 'New plan', exact: true }).click()
+  await page.getByRole('heading', { name: 'New plan' }).waitFor()
+  await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: label, exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'New plan' })).toBeHidden({ timeout: 15000 })
+  await expectOpened(page)
+}
+
+/**
+ * Assert the data set of the open plan (null: no plan is open) through the menu: the checked plan's data set badge reads
+ * `name`. Leaves the menu closed.
+ */
 export async function expectDataset(page: Page, name: string | null, opts?: { timeout?: number }): Promise<void> {
   const menu = await openAppMenu(page)
   if (name) {
-    await expect(menu.getByRole('menuitemradio', { name, exact: true })).toHaveAttribute('aria-checked', 'true', opts)
+    await expect(menu.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveAccessibleDescription(name, opts)
   } else {
     await expect(menu.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveCount(0)
   }

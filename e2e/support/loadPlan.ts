@@ -1,6 +1,6 @@
-import { type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import fs from 'fs'
-import { normalizeDatasetId, planKey, PLAN_LIST_KEY, GAME_DATA_SOURCE_KEY } from '../../src/store/sourceId'
+import { normalizeDatasetId, planKey, PLAN_LIST_KEY } from '../../src/store/sourceId'
 
 // Plans are stored as one list plus one key per plan (see src/store/persistence.ts).
 const FIXTURE_PLAN_ID = 'e2e-fixture-plan'
@@ -8,9 +8,10 @@ const FIXTURE_PLAN_ID = 'e2e-fixture-plan'
 /**
  * Load a plan fixture JSON into the app via localStorage injection.
  *
- * The fixture is seeded as the one plan of the data set, "Plan 1", and as the
- * plan the last tab opened. The seed runs on every navigation, so a reload
- * shows the fixture again as the only plan and drops the edits made since.
+ * The fixture is seeded as the one plan, "Plan 1", of its data set and as the
+ * plan the last tab opened; the app opens it at start and loads its data set.
+ * The seed runs on every navigation, so a reload shows the fixture again as the
+ * only plan and drops the edits made since. Resolves once the plan is open.
  *
  * Plants localStorage with `addInitScript` so it is set before any page
  * script runs, then navigates once. Avoids the goto → evaluate → reload
@@ -20,22 +21,23 @@ const FIXTURE_PLAN_ID = 'e2e-fixture-plan'
  *
  * @param page             Playwright page object
  * @param planFixturePath  Absolute path to an exported plan JSON file
- * @param gameDataSource   Which bundled dataset to auto-load ('nullius'),
- *                         or 'kompetenz-seablock', or null to skip (game data
- *                         must be loaded manually; the plan goes to Nullius)
+ * @param gameDataSource   The bundled data set the plan belongs to ('nullius'
+ *                         or 'kompetenz-seablock'); null is the same as Nullius
+ * @param opts             `waitForOpen: false` returns without waiting for the plan
+ *                         to open (a test of a load that fails)
  */
 export async function loadPlanFixture(
   page: Page,
   planFixturePath: string,
   gameDataSource: 'nullius' | 'kompetenz-seablock' | null = 'nullius',
+  opts: { waitForOpen?: boolean } = {},
 ): Promise<void> {
   const json = fs.readFileSync(planFixturePath, 'utf8')
   const dataSet = gameDataSource ?? 'nullius'
   await page.addInitScript(
-    ({ listKey, listJson, bodyKey, bodyJson, gameDataKey, gameDataValue }) => {
+    ({ listKey, listJson, bodyKey, bodyJson }) => {
       localStorage.setItem(listKey, listJson)
       localStorage.setItem(bodyKey, bodyJson)
-      if (gameDataValue) localStorage.setItem(gameDataKey, gameDataValue)
     },
     {
       listKey: PLAN_LIST_KEY,
@@ -45,11 +47,10 @@ export async function loadPlanFixture(
       }),
       bodyKey: planKey(FIXTURE_PLAN_ID),
       bodyJson: json,
-      gameDataKey: GAME_DATA_SOURCE_KEY,
-      gameDataValue: gameDataSource,
     },
   )
   await page.goto('./')
+  if (opts.waitForOpen !== false) await expect(page.getByTestId('plan-opening')).toBeHidden({ timeout: 30000 })
 }
 
 /** The plan the last tab opened, as saved in localStorage (parsed JSON); throws unless it belongs to `sourceId`. */

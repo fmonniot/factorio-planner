@@ -2,10 +2,10 @@ import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import fs from 'fs'
 import { PLAN_LIST_KEY } from '../src/store/sourceId'
-import { selectDataset } from './support/appMenu'
+import { selectDataset, openAppMenu, closeAppMenu } from './support/appMenu'
 import { pane } from './support/summary'
 import {
-  planTrigger, planNames, expectPlanNames, switchToPlan, renameActivePlan, runPlanAction, deleteActivePlan,
+  planTrigger, planNames, expectPlanNames, switchToPlan, renameActivePlan, runPlanAction, newPlan, deleteActivePlan,
 } from './support/planMenu'
 
 /** Add a goal of `amount` for the first item in the picker. */
@@ -19,7 +19,7 @@ async function addGoal(page: Page, amount: string) {
 
 const expectPlan = (page: Page, name: string) => expect(planTrigger(page)).toHaveAccessibleName(`Plan: ${name}`)
 
-test.describe('multiple plans per data set', () => {
+test.describe('multiple plans', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('./')
     await page.evaluate(() => { localStorage.clear(); localStorage.setItem('factorio-planner:ui', JSON.stringify({ summaryCollapsed: false })) }) // a clean profile that has expanded the summary
@@ -32,7 +32,7 @@ test.describe('multiple plans per data set', () => {
     await addGoal(page, '250')
     await expect(page.locator('main')).toContainText('250')
 
-    await runPlanAction(page, 'New plan')
+    await newPlan(page, 'Nullius')
     await expectPlan(page, 'Plan 2')
     await expect(page.locator('main')).not.toContainText('250')
 
@@ -64,7 +64,7 @@ test.describe('multiple plans per data set', () => {
 
   test('deleting a plan activates another; deleting the only plan leaves an empty Plan 1', async ({ page }) => {
     await addGoal(page, '250')
-    await runPlanAction(page, 'New plan')
+    await newPlan(page, 'Nullius')
     await deleteActivePlan(page)
     await expectPlan(page, 'Plan 1')
     await expect(page.locator('main')).toContainText('250')
@@ -76,18 +76,20 @@ test.describe('multiple plans per data set', () => {
     expect(await planNames(page)).toEqual(['Plan 1'])
   })
 
-  test('each data set has its own plan list', async ({ page }) => {
+  test('plans of every game share one list, each with its game beside it', async ({ page }) => {
     await renameActivePlan(page, 'Nullius run')
-    await runPlanAction(page, 'New plan')
+    await newPlan(page, 'Nullius')
     await expectPlan(page, 'Plan 2')
 
     await selectDataset(page, 'Seablock')
-    await expectPlan(page, 'Plan 1')
-    expect(await planNames(page)).toEqual(['Plan 1'])
+    await expectPlan(page, 'Plan 3')
+    expect(await planNames(page)).toEqual(['Nullius run', 'Plan 2', 'Plan 3'])
+    const menu = await openAppMenu(page)
+    await expect(menu.getByTestId('plan-data-set')).toHaveText(['Nullius', 'Nullius', 'Seablock'])
+    await closeAppMenu(page)
 
     await selectDataset(page, 'Nullius')
-    await expectPlan(page, 'Plan 2')
-    expect(await planNames(page)).toEqual(['Nullius run', 'Plan 2'])
+    await expectPlan(page, 'Nullius run')
   })
 })
 
@@ -109,7 +111,7 @@ test('a stored layout from the previous version migrates', async ({ page }) => {
 
   await expectPlan(page, 'Gears')
   await expect(page.locator('[data-testid="block-tab"] button[aria-label="Gears"]')).toBeVisible()
-  expect(await planNames(page)).toEqual(['Iron', 'Gears'])
+  expect(await planNames(page)).toEqual(['Iron', 'Gears', 'Plan 1'])
   const keys = await page.evaluate(() => Object.keys(localStorage))
   expect(keys.filter(k => k.startsWith('factorio-planner:plan-index:') || k.startsWith('factorio-planner:app-state'))).toEqual([])
   expect(keys.filter(k => k.startsWith('factorio-planner:plan:nullius/'))).toEqual([])
@@ -118,9 +120,10 @@ test('a stored layout from the previous version migrates', async ({ page }) => {
   expect(list.plans.map(p => [p.name, p.dataSet])).toEqual([['Iron', 'nullius'], ['Gears', 'nullius'], ['Plan 1', 'kompetenz-seablock']])
   expect(list.lastPlanId).toBe('b')
 
+  // The migration reads the old game data choice, but nothing writes it any more.
+  expect(await page.evaluate(() => localStorage.getItem('factorio-planner:game-data-source'))).toBe('nullius')
   await selectDataset(page, 'Seablock')
   await expectPlan(page, 'Plan 1')
-  expect(await planNames(page)).toEqual(['Plan 1'])
   await page.reload()
   expect((await readList()).plans).toHaveLength(3)
 })
@@ -136,7 +139,7 @@ test.describe('two tabs', () => {
     await other.goto('./')
     await expectPlan(other, 'Plan 1')
 
-    await runPlanAction(page, 'New plan')
+    await newPlan(page, 'Nullius')
     await expectPlan(page, 'Plan 2')
     await expectPlanNames(other, ['Plan 1', 'Plan 2'])
     await expectPlan(other, 'Plan 1')
@@ -149,7 +152,7 @@ test.describe('two tabs', () => {
     await expectPlan(page, 'Mine')
     await expectPlanNames(other, ['Mine'])
     await expectPlan(other, 'Mine')
-    await runPlanAction(other, 'New plan')
+    await newPlan(other, 'Nullius')
     await expectPlan(other, 'Plan 2')
     await expectPlanNames(page, ['Mine', 'Plan 2'])
 

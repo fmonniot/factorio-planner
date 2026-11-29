@@ -2,18 +2,14 @@ import { test, expect, type Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 import { horizonButton, openHorizonTree, closeHorizonTree } from './support/horizon'
-import { runPlanAction, switchToPlan } from './support/planMenu'
+import { newPlan, switchToPlan } from './support/planMenu'
+import { uploadFile } from './support/uploads'
 import { sidePanel, selectRow, openMachinePicker } from './support/sidePanel'
 
 const FIXTURE_PATH = path.resolve('e2e/fixtures/game-data-horizon.json')
 
 async function upload(page: Page, buffer: Buffer = fs.readFileSync(FIXTURE_PATH)) {
-  await page.locator('input[type="file"]').setInputFiles({
-    name: 'game-data-horizon.json',
-    mimeType: 'application/json',
-    buffer,
-  })
-  await expect(page.locator('main').getByText('Load game data to begin')).not.toBeVisible({ timeout: 10000 })
+  await uploadFile(page, 'game-data-horizon.json', buffer.toString())
 }
 
 const tech = (page: Page, id: string) => page.locator(`[data-tech-id="${id}"]`)
@@ -213,7 +209,7 @@ test.describe('Horizon popover', () => {
     await closeHorizonTree(page)
     await expect(page.getByTestId('horizon-dot')).toBeVisible()
 
-    await runPlanAction(page, 'New plan')
+    await newPlan(page, 'game-data-horizon.json')
     await expect(page.getByTestId('horizon-dot')).toHaveCount(0)
     await switchToPlan(page, 'Plan 1')
     await expect(page.getByTestId('horizon-dot')).toBeVisible()

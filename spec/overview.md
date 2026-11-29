@@ -25,6 +25,6 @@ Power generation is planned as production: an Electricity goal (in MW) is solved
 ## Design Principles
 
 - **Client-side only.** No backend. The solver runs in the browser; plans are stored in localStorage (several per game data set), and uploaded game-data files are stored in IndexedDB, side by side. Plans can be exported as JSON, and importing a file adds a new plan.
-- **Data-agnostic.** The app works off a game data JSON bundle. Nothing is loaded until the user picks a dataset (bundled Nullius or Seablock, or an uploaded file); the choice is remembered for later visits.
+- **Data-agnostic.** The app works off a game data JSON bundle. Opening a plan loads its game data set (bundled Nullius or Seablock, or an uploaded file); a first visit offers the bundled sets and loads nothing until a game is picked.
 - **Solver-first.** The LP solver is the core of the app. The UI is built to expose and override its outputs, not to replace it with manual calculations.
 - **Progressive complexity.** Basic use (add item, see machine count) should require zero configuration. Advanced use (modules, beacons, alternate recipes, byproduct routing) should be accessible but not mandatory.

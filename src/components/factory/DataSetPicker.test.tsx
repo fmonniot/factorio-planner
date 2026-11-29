@@ -3,7 +3,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DataSetPicker } from './DataSetPicker'
 import { useGameDataStore } from '../../store/gameDataStore'
-import { useUiStore } from '../../store/uiStore'
+import * as persistence from '../../store/persistence'
+import { makeFakeIndexedDb } from '../../test/fakeIndexedDb'
 import { clearDataSetInfoCache } from '../useDataSetInfos'
 
 const INFOS: Record<string, unknown> = {
@@ -22,10 +23,10 @@ const serveInfos = () => stubInfoFetch(url => {
 beforeEach(() => {
   clearDataSetInfoCache()
   useGameDataStore.setState({ status: { type: 'empty' } })
-  useUiStore.setState({ dataSetRequest: null })
+  vi.stubGlobal('indexedDB', makeFakeIndexedDb({ version: 2 }).factory)
   serveInfos()
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('DataSetPicker', () => {
   it('lists each bundled data set with its versions before anything is loaded', async () => {
@@ -38,10 +39,11 @@ describe('DataSetPicker', () => {
     expect(screen.getByRole('button', { name: 'Seablock' })).toHaveAccessibleDescription('0.6.0 Factorio 2.0.77 · 1 mod · 1 recipe')
   })
 
-  it('asks for the data set picked', async () => {
+  it('creates a plan for the data set picked', async () => {
+    const create = vi.spyOn(persistence, 'createPlanFor').mockResolvedValue({ type: 'opened' })
     render(<DataSetPicker />)
     await userEvent.click(screen.getByRole('button', { name: 'Seablock' }))
-    expect(useUiStore.getState().dataSetRequest).toMatchObject({ id: 'kompetenz-seablock' })
+    expect(create).toHaveBeenCalledWith('kompetenz-seablock')
   })
 
   it('still lists a data set whose info cannot be read, and ignores an info of the wrong shape', async () => {
@@ -51,20 +53,5 @@ describe('DataSetPicker', () => {
     expect(screen.getByRole('button', { name: 'Nullius' })).toHaveAccessibleDescription('')
     expect(screen.getByRole('button', { name: 'Seablock' })).toBeEnabled()
     expect(screen.queryByText(/Factorio 2/)).not.toBeInTheDocument()
-  })
-
-  it('shows the error of a failed load and still lets the pick be retried', async () => {
-    useGameDataStore.setState({ status: { type: 'error', message: 'Invalid JSON: nope' } })
-    render(<DataSetPicker />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Invalid JSON: nope')
-    await userEvent.click(screen.getByRole('button', { name: 'Nullius' }))
-    expect(useUiStore.getState().dataSetRequest).toMatchObject({ id: 'nullius' })
-  })
-
-  it('disables the choices while a data set loads', () => {
-    useGameDataStore.setState({ status: { type: 'loading' } })
-    render(<DataSetPicker />)
-    expect(screen.getByRole('button', { name: 'Nullius' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Seablock' })).toBeDisabled()
   })
 })

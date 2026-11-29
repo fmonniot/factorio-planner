@@ -112,7 +112,7 @@ test.describe('Plan import', () => {
     await expect(warning).toContainText('Nullius')
     await expect(warning).toContainText('Seablock')
     await page.getByRole('button', { name: 'Cancel' }).click()
-    expect(await planNames(page)).toEqual(['Plan 1'])
+    expect(await planNames(page)).toEqual(['Plan 1', 'Plan 2'])
 
     await pickPlanFile(page, file)
     await page.getByRole('button', { name: 'Import anyway' }).click()

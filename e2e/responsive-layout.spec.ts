@@ -135,7 +135,7 @@ test.describe('phone width: pickers, flyouts and errors', () => {
 
   test('a data load error stays visible without the label', async ({ page }) => {
     await page.route('**/data/nullius/game-data.json', route => route.fulfill({ status: 500, body: 'nope' }))
-    await loadPlanFixture(page, FIXTURE)
+    await loadPlanFixture(page, FIXTURE, 'nullius', { waitForOpen: false })
     const error = page.getByText('Error loading data')
     await expect(error).toBeVisible({ timeout: 10000 })
     await expectWithinViewport(page, error)
