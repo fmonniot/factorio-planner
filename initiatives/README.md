@@ -22,7 +22,6 @@ For timeless reference docs (system-as-it-is), see [../spec/](../spec/).
 | Initiative                  | Status   | Folder                                                 |
 |-----------------------------|----------|--------------------------------------------------------|
 | Backlog                     | —        | [backlog.md](backlog.md)                               |
-| Share a plan by URL         | Future   | [share-by-url/](share-by-url/)                         |
 | Surplus-aware objective     | Future   | [surplus-aware-objective/](surplus-aware-objective/plan.md) |
 | Plans first: the plan is the only thing the player picks | Shipped | [archive/plans-first/](archive/plans-first/plan.md) |
 | One Factory overview: graph, matrix, power and areas | Shipped | [archive/factory-overview/](archive/factory-overview/plan.md) |

@@ -24,7 +24,7 @@ The owner's own save, `factorio-plan-middle-ring-2026-11-08.json` (Seablock, Fac
 | Extra Sulfur | 18 plain recipe rows, 62 machines: the sparse-block baseline |
 | Sciences, Circuits, Agricultural Science, Mod 1, Sludge, Bean 1, Clay Brick | smaller blocks |
 
-The file is not in the repository (275 KB, personal). [capture-baseline.mjs](capture-baseline.mjs) works on any exported plan, and [../share-by-url/sample-plan-middle-ring.json](../share-by-url/sample-plan-middle-ring.json) is an earlier, smaller export of the same game that anyone can use. Ask the owner for the current save if the artifact needs real content beyond the screenshots. Check that a save matches the live plan before using it as a baseline: an earlier export of this plan (2026-11-07) held a stale Extra Sulfur block (goal 6000 sulfur/min, 13 recipes) that solved to 11 rows at zero and millions of items per minute, which the live plan did not show.
+The file is not in the repository (275 KB, personal). [capture-baseline.mjs](capture-baseline.mjs) works on any exported plan, and `initiatives/share-by-url/sample-plan-middle-ring.json` (removed with that initiative; in git history at commit 44e21f0c) is an earlier, smaller export of the same game that anyone can use. Ask the owner for the current save if the artifact needs real content beyond the screenshots. Check that a save matches the live plan before using it as a baseline: an earlier export of this plan (2026-11-07) held a stale Extra Sulfur block (goal 6000 sulfur/min, 13 recipes) that solved to 11 rows at zero and millions of items per minute, which the live plan did not show.
 
 ## The brief for the artifact session
 

@@ -62,8 +62,6 @@ Today an import is checked against whatever data set is loaded, and a stamp nami
 - A file without a stamp (or with a malformed one) asks which game the plan is for.
 - The unknown-ids check runs against the plan's own data set and keeps its wording. "The loaded game data changed; pick the file again." goes away, since an import no longer depends on what is loaded.
 
-The [share by URL](../../share-by-url/plan.md) design says its import uses "the same data-set check as a file import"; it gets this behaviour for free.
-
 ## Phases
 
 Each phase is one pull request, with its spec, README and e2e updates.

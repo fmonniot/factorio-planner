@@ -70,7 +70,7 @@ The **In-game viewer** entry of the workspace menu connects the planner to the i
 
 ### Saving and sharing
 
-Your plans are saved in your browser's local storage as you work. The workspace menu at the right of the top bar lists all your plans in one list, each with its game data set, and switches between them, with tiles to create, rename, duplicate and delete; switching to a plan of another game loads that game's data. **All plans** opens the plan library, which lists every plan with its game and last edit and lets you open, rename, duplicate, export and delete any of them without opening it first; deleting your last plan lands there too. The plan you had open is reopened on the next visit. Several tabs can be open at once: plan list changes show up in every tab, but editing the same plan in two tabs keeps only the last save. **Export plan**, in the same menu, downloads the active plan as JSON, and **Import plan…** adds such a file as a new plan (a warning appears if it uses recipes or items its game data lacks). Sharing a plan by URL is not built yet. See the [backlog](initiatives/backlog.md).
+Your plans are saved in your browser's local storage as you work. The workspace menu at the right of the top bar lists all your plans in one list, each with its game data set, and switches between them, with tiles to create, rename, duplicate and delete; switching to a plan of another game loads that game's data. **All plans** opens the plan library, which lists every plan with its game and last edit and lets you open, rename, duplicate, export and delete any of them without opening it first; deleting your last plan lands there too. The plan you had open is reopened on the next visit. Several tabs can be open at once: plan list changes show up in every tab, but editing the same plan in two tabs keeps only the last save. **Export plan**, in the same menu, downloads the active plan as JSON, and **Import plan…** adds such a file as a new plan (a warning appears if it uses recipes or items its game data lacks). Sharing a plan means sending the exported file; a link would be too long for a realistic plan (about 25,000 characters for a 400 KB Seablock plan).
 
 ## Setting up the in-game viewer
 
@@ -323,4 +323,4 @@ Contributors who use AI coding agents should also read [CLAUDE.md](CLAUDE.md), w
 
 ## Status
 
-The planner is usable but still early. Known gaps include sharing by URL. The [backlog](initiatives/backlog.md) tracks known bugs, small items and larger work.
+The planner is usable but still early. The [backlog](initiatives/backlog.md) tracks known bugs, small items and larger work.
