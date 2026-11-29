@@ -141,5 +141,6 @@ Give the user the PR URL and a short account: what changed, the verification res
 ## Rules that apply to every step
 
 - Never merge the PR, never force-push, never push to `main`.
+- A failing test is never re-run until it passes: fix the cause or record it in `initiatives/backlog.md`, as CLAUDE.md says. The PR's Testing section names any test that failed on a first run, and what was done about it.
 - One task per run: new ideas or bugs noticed along the way go into `initiatives/backlog.md` as new items (in the same PR), not into the diff.
 - Report outcomes faithfully: failing tests, skipped steps and deviations are stated, not smoothed over.

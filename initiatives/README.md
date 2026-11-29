@@ -25,6 +25,7 @@ For timeless reference docs (system-as-it-is), see [../spec/](../spec/).
 | Surplus-aware objective     | Future   | [surplus-aware-objective/](surplus-aware-objective/plan.md) |
 | Plans first: the plan is the only thing the player picks | Shipped | [archive/plans-first/](archive/plans-first/plan.md) |
 | One Factory overview: graph, matrix, power and areas | Shipped | [archive/factory-overview/](archive/factory-overview/plan.md) |
+| Test suite speed and flakes | Shipped | [archive/test-suite-speed/](archive/test-suite-speed/plan.md) |
 | Power across every block | Shipped | [archive/power-overview/](archive/power-overview/plan.md) |
 | Less text: facts instead of prose | Shipped | [archive/less-text/](archive/less-text/plan.md) |
 | Summary strip: icon actions | Shipped | [archive/summary-strip-icons/](archive/summary-strip-icons/plan.md) |
