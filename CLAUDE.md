@@ -14,7 +14,7 @@ A browser-based production planner for Factorio 2.0, built Nullius-first but dat
 
 **Quirks worth knowing:**
 - `vite.config.ts` and `vitest.config.ts` are **separate files**. The `test` key causes a TypeScript error in `UserConfigExport`, so test config lives exclusively in `vitest.config.ts`.
-- `vitest.config.ts` defines three projects: `dom` (`src/components/**/*.test.tsx`, happy-dom), `node` (`src/**/*.test.ts`) and `scripts` (`scripts/__tests__/`).
+- `vitest.config.ts` runs the `threads` pool (faster than the default forks; `vmThreads` breaks tests) and defines three projects: `dom` (`src/components/**/*.test.tsx`, happy-dom), `node` (`src/**/*.test.ts`) and `scripts` (`scripts/__tests__/`).
 - Tailwind CSS v4 uses `@import "tailwindcss"` in CSS (`src/index.css`), not `@tailwind` directives.
 
 ---
