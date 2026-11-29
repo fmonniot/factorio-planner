@@ -27,10 +27,6 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
   - [ ] *Speed up the unit suite:* the same measurement for Vitest (the slowest files, repeated game-data imports and `localStorage`/IndexedDB fakes rebuilt per test, projects `dom`/`node`/`scripts` and their environment start-up) and fix the biggest costs.
   - [ ] *Stop re-running by habit:* once the above lands, say in [CLAUDE.md](../CLAUDE.md) what to do with a test that fails under load (fix it, or record it in this backlog with its trace) and that a failing test is never re-run until it passes, in the `backlog-task` skill and the `task-implementer` agent too, so a flaky test cannot sit in the suite unrecorded.
 
-## Sharing
-
-- [ ] **Share a plan by URL.** Encode a plan in a link so it can be shared without exchanging a file; import would open it as a new plan, with the same data-set check as a file import. Size measurements and a proposed design are in [share-by-url/](share-by-url/plan.md).
-
 ## Integrations
 
 - [ ] **In-game viewer local end-to-end script.** A script that runs a real game with the real bridge and checks: a full snapshot arrives right after a save load on a fresh socket, a transfer started while the game is paused completes after unpausing, and the timing of `send_udp`. Not for CI (it needs Factorio). Only worth doing if automating the in-game mod becomes necessary; the manual `mod/CHECKLIST.md` covers it today. Source: the local end-to-end script in [Phase 5](archive/in-game-viewer/plan.md#phase-5--end-to-end-and-release).
