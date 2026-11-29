@@ -144,6 +144,11 @@ function eadesLinSmyth(nodes: string[], edges: Pair[]): string[] {
   return [...left, ...right]
 }
 
+/** Optional work counter: segment pairs compared by the crossing counts and by the transposition passes. Tests bound it instead of wall-clock time. */
+export interface LayoutStats {
+  steps: number
+}
+
 /** ELS followed by local moves: move one block to another position whenever that leaves strictly fewer back edges. */
 function feedbackOrder(nodes: string[], edges: Pair[]): string[] {
   let order = eadesLinSmyth(nodes, edges)
@@ -178,7 +183,7 @@ function feedbackOrder(nodes: string[], edges: Pair[]): string[] {
   return order
 }
 
-export function layoutBlockGraph(blocks: Block[]): BlockGraphLayout {
+export function layoutBlockGraph(blocks: Block[], stats?: LayoutStats): BlockGraphLayout {
   if (blocks.length === 0) return { nodes: {}, edges: [], width: 0, height: 0, order: [] }
 
   const index = new Map(blocks.map((b, i) => [b.id, i]))
@@ -285,6 +290,7 @@ export function layoutBlockGraph(blocks: Block[]): BlockGraphLayout {
   const refreshRows = () => layers.forEach(l => l.forEach((id, i) => rows.set(id, i)))
   const gapCrossings = (g: number) => {
     const ss = segmentsByGap[g]
+    if (stats) stats.steps += (ss.length * (ss.length - 1)) / 2
     let c = 0
     for (let i = 0; i < ss.length; i++) {
       const ra = rowOfNum[ss[i][0]]
@@ -336,6 +342,7 @@ export function layoutBlockGraph(blocks: Block[]): BlockGraphLayout {
         let before = 0
         let after = 0
         for (const adj of [adjUp, adjDn]) {
+          if (stats) stats.steps += adj.get(a)!.length * adj.get(b)!.length
           for (const u of adj.get(a)!) {
             const ru = rows.get(u)
             for (const w of adj.get(b)!) {
