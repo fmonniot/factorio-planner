@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { usePlansStore } from '../store/plansStore'
 import { renamePlan, deletePlan, storedBlockCount, type LoadAppStateResult } from '../store/persistence'
 import { Modal } from './Modal'
@@ -38,9 +38,11 @@ export function usePlanDialogs(): PlanDialogs {
   const close = () => setDialog(null)
   const run = (result: LoadAppStateResult) => setDialog(result.type === 'error' ? { kind: 'error', message: result.message } : null)
 
+  // Reads and parses the stored plan: once per dialog, not on every render.
+  const deleteId = dialog?.kind === 'delete' ? pinned?.id : undefined
+  const count = useMemo(() => (deleteId === undefined ? null : storedBlockCount(deleteId)), [deleteId])
   let deleteBody: ReactNode = null
   if (dialog?.kind === 'delete' && pinned) {
-    const count = storedBlockCount(pinned.id)
     deleteBody = (
       <p className="text-gray-300 mb-3">
         {count !== null && `Its ${count} ${count === 1 ? 'block' : 'blocks'} will be lost. `}This cannot be undone; export it first to keep it.

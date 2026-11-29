@@ -974,7 +974,8 @@ export function readStoredPlan(planId: string): AppState | null {
   try {
     raw = localStorage.getItem(planKey(planId))
   } catch {
-    raw = null
+    // Storage unreadable is not an empty plan: exporting or copying it would silently lose the content.
+    return null
   }
   if (raw === null) return emptyAppState()
   const result = parseRawAppState(raw, 'Malformed JSON in localStorage')
@@ -1001,7 +1002,8 @@ export type ExportStoredResult =
 export function exportStoredPlan(planId: string, knownVersion?: string): ExportStoredResult {
   const entry = usePlansStore.getState().plans.find(p => p.id === planId)
   if (!entry) return { type: 'error', message: PLAN_GONE }
-  const appState = readStoredPlan(planId)
+  // The open plan's stored body is stale when its last autosave was refused: the live state is the truth.
+  const appState = planId === usePlansStore.getState().activePlanId ? selectAppState(useBlockStore.getState()) : readStoredPlan(planId)
   if (appState === null) return { type: 'error', message: UNREADABLE }
   const fileName = exportFileName(entry.name, new Date())
   if (entry.dataSet === null) return { type: 'ok', json: JSON.stringify(appState, null, 2), fileName }
@@ -1096,14 +1098,15 @@ export function syncPlanIndex(): string | null {
 }
 
 /** The plan list after merging what other tabs stored (call `saveAppState()` first, it rewrites the list), and the stored `lastPlanId` (null when unknown). Null when the sync started opening another plan: the caller's plan is gone. */
-function currentIndex(): { plans: PlanEntry[]; activePlanId: string | null; sourceId: string | null; storedLast: string | null } | null {
+function currentIndex(): { plans: PlanEntry[]; activePlanId: string | null; sourceId: string | null; storedLast: string | null } | LoadAppStateResult {
   const storedLast = syncPlanIndex()
   const { plans, activePlanId, sourceId, opening } = usePlansStore.getState()
-  if (opening !== null) return null
+  if (opening !== null) return OPENING
   return { plans, activePlanId, sourceId, storedLast }
 }
 
 const GONE: LoadAppStateResult = { type: 'error', message: PLAN_GONE }
+const OPENING: LoadAppStateResult = { type: 'error', message: 'A plan is opening; try again in a moment.' }
 
 /**
  * Make `plans` the plan list and `activePlanId` this tab's open plan, and
@@ -1124,7 +1127,7 @@ function commitIndex(plans: PlanEntry[], activePlanId: string | null, activeChan
 export function duplicatePlan(planId?: string): LoadAppStateResult {
   if (planId === undefined || planId === usePlansStore.getState().activePlanId) return duplicateOpenPlan()
   const index = currentIndex()
-  if (!index) return GONE
+  if ('type' in index) return index
   const { plans, activePlanId, storedLast } = index
   const at = plans.findIndex(p => p.id === planId)
   if (at < 0) return GONE
@@ -1148,7 +1151,7 @@ function duplicateOpenPlan(): LoadAppStateResult {
   saveAppState()
   const index = currentIndex()
   // The sync moved this tab off a plan deleted elsewhere: what is on screen is no longer the plan the user clicked.
-  if (!index || index.activePlanId !== before || index.activePlanId === null) return GONE
+  if ('type' in index || index.activePlanId !== before || index.activePlanId === null) return GONE
   const { plans, activePlanId, sourceId, storedLast } = index
   const copy = clonePlan(selectAppState(useBlockStore.getState()))
   const at = plans.findIndex(p => p.id === activePlanId)
@@ -1161,7 +1164,7 @@ function duplicateOpenPlan(): LoadAppStateResult {
 /** Rename a plan; the name is trimmed and cut to the length limit, and must not end up empty. A rename is not a content change: `updatedAt` stays. */
 export function renamePlan(planId: string, name: string): LoadAppStateResult {
   const index = currentIndex()
-  if (!index) return GONE
+  if ('type' in index) return index
   const { plans, activePlanId, storedLast } = index
   const trimmed = name.trim().slice(0, PLAN_NAME_MAX_LENGTH).trim()
   if (trimmed === '') return { type: 'error', message: 'A plan needs a name.' }
@@ -1177,7 +1180,7 @@ export function renamePlan(planId: string, name: string): LoadAppStateResult {
  */
 export function deletePlan(planId: string): LoadAppStateResult {
   const index = currentIndex()
-  if (!index) return GONE
+  if ('type' in index) return index
   const { plans, activePlanId, storedLast } = index
   const at = plans.findIndex(p => p.id === planId)
   if (at < 0) return GONE
@@ -1210,7 +1213,7 @@ export function importPlanAsNew(appState: AppState, sourceId: string, fileName: 
   if (before === null) return importIntoLibrary(appState, fileName)
   saveAppState()
   const index = currentIndex()
-  if (!index || index.activePlanId !== before) return GONE
+  if ('type' in index || index.activePlanId !== before) return GONE
   const { plans, sourceId: loaded, storedLast } = index
   const entry = freshEntry(planNameFromFileName(fileName) || nextPlanName(plans), loaded)
   commitIndex([...plans, entry], entry.id, true, storedLast)
@@ -1220,7 +1223,7 @@ export function importPlanAsNew(appState: AppState, sourceId: string, fileName: 
 
 function importIntoLibrary(appState: AppState, fileName: string): LoadAppStateResult {
   const index = currentIndex()
-  if (!index) return GONE
+  if ('type' in index) return index
   const { plans, storedLast } = index
   const status = useGameDataStore.getState().status
   if (status.type !== 'loaded') return { type: 'error', message: 'Load game data first.' }

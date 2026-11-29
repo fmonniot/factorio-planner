@@ -216,5 +216,19 @@ test.describe('Plan import from the library', () => {
     await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeHidden()
     await expect(page.getByTestId('plan-library-empty')).toBeVisible()
   })
+
+  test('Cancel while the game data loads imports nothing', async ({ page }) => {
+    await page.route('**/data/seablock/**', async route => {
+      await new Promise(r => setTimeout(r, 1500))
+      await route.continue()
+    })
+    await importFromLibrary(page, stamped('nullius', 'Nullius'))
+    await page.getByRole('group', { name: 'Game data sets' }).getByRole('button', { name: 'Seablock', exact: true }).click()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('heading', { name: 'Which game is the plan for?' })).toBeHidden()
+    await page.waitForTimeout(2500)
+    await expect(libraryView(page)).toBeVisible()
+    await expect(page.getByTestId('plan-row')).toHaveCount(0)
+  })
 })
 

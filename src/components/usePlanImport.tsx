@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useGameDataStore } from '../store/gameDataStore'
 import { usePlansStore } from '../store/plansStore'
-import { checkPlanImport, importPlanAsNew, loadDataSetForImport, dataSetMismatchMessage } from '../store/persistence'
+import { checkPlanImport, importPlanAsNew, loadDataSetForImport, dataSetMismatchMessage, releaseUnusedUpload } from '../store/persistence'
 import type { AppState, PlanDataSetStamp } from '../data/types'
 import { dataSetName } from '../store/dataSets'
 import { Modal } from './Modal'
@@ -29,6 +29,10 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
   const [busy, setBusy] = useState(false)
   // Cancel (or Escape) while the data loads closes the dialog; the late result must not act on what is shown by then.
   const mounted = useRef(true)
+  // Bumped by every `go` and by `close`: a load result that finds another value belongs to a dialog that is gone.
+  const token = useRef(0)
+  // An uploaded game data file stored for this import; released when the dialog closes without a plan using it.
+  const pendingUpload = useRef<string | null>(null)
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
@@ -99,12 +103,21 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
     input.click()
   }
 
-  const close = () => setDialog(null)
+  function close() {
+    token.current++
+    setBusy(false)
+    setDialog(null)
+    const id = pendingUpload.current
+    pendingUpload.current = null
+    // A no-op when a plan now uses the upload.
+    if (id !== null) void releaseUnusedUpload(id)
+  }
 
   function go(dialogState: { fileName: string; json: string }, dataSet: string, reload?: boolean) {
     setBusy(true)
+    const mine = ++token.current
     void loadDataSetForImport(dataSet, { reload }).then(r => {
-      if (!mounted.current) return
+      if (!mounted.current || token.current !== mine) return
       setBusy(false)
       if (r.type === 'failed') { setDialog({ kind: 'error', fileName: dialogState.fileName, message: r.message }); return }
       setDialog(null)
@@ -118,7 +131,12 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
         <Modal onClose={close} className="p-4 w-96 text-sm">
           <h2 className="font-semibold text-gray-100 mb-1">Which game is the plan for?</h2>
           <p className="text-gray-300 text-xs mb-3 truncate">{dialog.fileName}</p>
-          <DataSetChoice disabled={busy} onPick={id => go(dialog, id)} onUploaded={id => go(dialog, id, true)} />
+          <DataSetChoice disabled={busy} onPick={id => go(dialog, id)} onUploaded={id => {
+            const previous = pendingUpload.current
+            pendingUpload.current = id
+            if (previous !== null && previous !== id) void releaseUnusedUpload(previous)
+            go(dialog, id, true)
+          }} />
           <div className="flex justify-end mt-3">
             <button
               onClick={close}

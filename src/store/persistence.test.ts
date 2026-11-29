@@ -2581,6 +2581,34 @@ describe('the plan library', () => {
       expect(Object.keys(store).some(k => k.endsWith(':corrupt'))).toBe(false)
     })
 
+    it('an unreadable storage is null, not an empty plan, and export and copy refuse it', () => {
+      const { s } = seedTwo()
+      const spy = vi.mocked(localStorage.getItem).mockImplementation(() => { throw new Error('blocked') })
+      try {
+        expect(readStoredPlan(s)).toBeNull()
+        expect(exportStoredPlan(s)).toEqual({ type: 'error', message: "This plan's content cannot be read." })
+      } finally {
+        spy.mockImplementation((key: string) => store[key] ?? null)
+      }
+    })
+
+    it('exports the open plan from memory, not from a stale stored body', () => {
+      const { n: a } = seedTwo()
+      useBlockStore.getState().addBlock()
+      store[planKey(a)] = '{nope'
+      const r = exportStoredPlan(a)
+      expect(r.type).toBe('ok')
+    })
+
+    it('refuses plan actions with an opening message while a plan opens', () => {
+      const { s } = seedTwo()
+      usePlansStore.setState({ opening: { type: 'loading', planId: s, dataSet: SEA } })
+      const msg = 'A plan is opening; try again in a moment.'
+      expect(deletePlan(s)).toEqual({ type: 'error', message: msg })
+      expect(renamePlan(s, 'x')).toEqual({ type: 'error', message: msg })
+      expect(duplicatePlan(s)).toEqual({ type: 'error', message: msg })
+    })
+
     it('counts the blocks of the open plan live and of another plan from storage', () => {
       const { s } = seedTwo()
       useBlockStore.getState().addBlock()

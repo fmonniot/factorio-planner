@@ -84,12 +84,12 @@ describe('Plans section of the workspace menu', () => {
 
   it('calls openPlan for the clicked plan, and shows the message of a refused one', async () => {
     activate()
-    vi.spyOn(persistence, 'openPlan').mockResolvedValue({ type: 'error', message: 'That plan no longer exists.' })
+    vi.spyOn(persistence, 'openPlan').mockResolvedValue({ type: 'error', message: 'A plan is opening; try again in a moment.' })
     render(<WorkspaceMenu />)
     await openMenu()
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Plan 1' }))
     expect(persistence.openPlan).toHaveBeenCalledWith(usePlansStore.getState().plans[0].id)
-    expect(await screen.findByText('That plan no longer exists.')).toBeInTheDocument()
+    expect(await screen.findByText('A plan is opening; try again in a moment.')).toBeInTheDocument()
   })
 
   it('checks the plan being opened, and keeps New enabled while the others are disabled', async () => {
@@ -207,10 +207,10 @@ describe('Plans section of the workspace menu', () => {
     // Another plan starts opening under the open dialog.
     usePlansStore.setState({ opening: { type: 'loading', planId: usePlansStore.getState().plans[0].id, dataSet: 'nullius' } })
     await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
-    expect(screen.getByText('That plan no longer exists.')).toBeInTheDocument()
+    expect(screen.getByText('A plan is opening; try again in a moment.')).toBeInTheDocument()
     expect(planNames()).toEqual(['Plan 1'])
     await userEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(screen.queryByText('That plan no longer exists.')).not.toBeInTheDocument()
+    expect(screen.queryByText('A plan is opening; try again in a moment.')).not.toBeInTheDocument()
   })
 
   it('closes a delete dialog whose plan is gone instead of following another plan', async () => {

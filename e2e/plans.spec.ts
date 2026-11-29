@@ -5,7 +5,7 @@ import { PLAN_LIST_KEY } from '../src/store/sourceId'
 import { selectDataset, openAppMenu, closeAppMenu, libraryView } from './support/appMenu'
 import { pane } from './support/summary'
 import {
-  planTrigger, planNames, expectPlanNames, switchToPlan, renameActivePlan, runPlanAction, newPlan, deleteActivePlan,
+  planTrigger, planNames, expectNoPlans, expectPlanNames, switchToPlan, renameActivePlan, runPlanAction, newPlan, deleteActivePlan,
 } from './support/planMenu'
 
 /** Add a goal of `amount` for the first item in the picker. */
@@ -75,7 +75,7 @@ test.describe('multiple plans', () => {
     await expect(page.getByTestId('plan-library-empty')).toBeVisible()
     await expect(planTrigger(page)).toHaveAccessibleName('All plans')
     await expect(page.getByTestId('block-tab')).toHaveCount(0)
-    expect(await planNames(page)).toEqual([])
+    await expectNoPlans(page)
 
     await page.reload()
     await expect(libraryView(page)).toBeVisible()

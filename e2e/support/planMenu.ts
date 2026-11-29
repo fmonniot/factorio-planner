@@ -19,6 +19,15 @@ export async function planNames(page: Page): Promise<string[]> {
   return names
 }
 
+/** Assert, with the menu open, that the Plans group is absent (an empty library); leaves the menu closed. */
+export async function expectNoPlans(page: Page): Promise<void> {
+  const menu = await openPlanMenu(page)
+  await expect(menu.getByRole('menuitem', { name: 'Import plan…' })).toBeVisible()
+  await expect(menu.getByRole('group', { name: 'Plans' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(planMenu(page)).toBeHidden()
+}
+
 /** Wait until the plan names match (for changes made by another tab). */
 export const expectPlanNames = (page: Page, names: string[]) => expect.poll(() => planNames(page)).toEqual(names)
 
