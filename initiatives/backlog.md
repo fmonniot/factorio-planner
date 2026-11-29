@@ -13,6 +13,7 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 
 ## Bugs
 
+- [ ] **Re-activating the same upload keeps a tab read-only.** `activateDataSet` returns early when the id equals the current `sourceId` (`src/store/persistence.ts:723`), so `dataSetRemoved` is never cleared: after another tab removed this tab's upload, re-uploading the same file leaves the tab unable to save until a reload.
 
 ## Sharing
 

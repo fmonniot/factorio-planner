@@ -121,8 +121,14 @@ export function saveAppState(): void {
   const json = JSON.stringify(selectAppState(useBlockStore.getState()))
   try {
     // Opening or switching to a plan rewrites the same content: nothing changed, so `updatedAt` stays.
-    if (localStorage.getItem(key) === json) return
+    const stored = localStorage.getItem(key)
+    if (stored === json) return
     localStorage.setItem(key, json)
+    // A body that only differs in formatting or in an older shape reads back as the same state: it is stored in the app's form, but that is not an edit.
+    if (stored !== null) {
+      const parsed = parseRawAppState(stored, '')
+      if (parsed.type === 'ok' && JSON.stringify(parsed.appState) === json) return
+    }
   } catch {
     // Storage quota exceeded or unavailable — ignore.
     return
@@ -342,12 +348,27 @@ function mergeStored(stored: PlanEntry[], memory: PlanEntry[]): PlanEntry[] {
   return plans
 }
 
+/**
+ * When the stored list became unreadable while this tab runs, keep a `:corrupt`
+ * copy and add the plans found under their keys (made by other tabs since this
+ * tab started) to this tab's list, with no data set, as the startup recovery does.
+ */
+function repairUnreadableList(): void {
+  const raw = localStorage.getItem(PLAN_LIST_KEY)
+  if (raw === null || raw === lastSynced?.raw || parseStoredIndex(raw) !== null) return
+  quarantine(PLAN_LIST_KEY, raw)
+  const { plans } = usePlansStore.getState()
+  const known = new Set(plans.map(p => p.id))
+  const extras = recoverIndex().plans.filter(p => !known.has(p.id))
+  if (extras.length > 0) usePlansStore.setState({ plans: [...plans, ...extras] })
+}
+
 /** Write the in-memory plan list with `lastPlanId`; false when storage refused it or this tab's upload was removed. */
 function writeIndex(lastPlanId: string | null): boolean {
-  const { sourceId, plans } = usePlansStore.getState()
-  if (sourceId === null || dataSetRemoved) return false
+  if (usePlansStore.getState().sourceId === null || dataSetRemoved) return false
   try {
-    const json = JSON.stringify({ lastPlanId, plans })
+    repairUnreadableList()
+    const json = JSON.stringify({ lastPlanId, plans: usePlansStore.getState().plans })
     localStorage.setItem(PLAN_LIST_KEY, json)
     lastSynced = { raw: json, lastPlanId }
     return true
@@ -359,7 +380,8 @@ function writeIndex(lastPlanId: string | null): boolean {
 /** Write the list; when storage refuses, remember which plans are then only in memory so a sync keeps them. */
 function persistIndex(lastPlanId: string | null): void {
   if (writeIndex(lastPlanId)) pending.clear()
-  else markUnwritten()
+  // A removed upload's plans are not memory-only: nothing may write them back.
+  else if (!dataSetRemoved) markUnwritten()
 }
 
 /** Record the in-memory plans that the stored list does not list as memory-only. */
@@ -424,6 +446,20 @@ interface LegacyGroup {
 
 /** A plan adopted without being listed by an old index; its old key goes only once the list that names the copy has landed. */
 interface LooseRecord { entry: PlanEntry; oldKey: string }
+
+/** A plan id for `id` of data set `sid` that no other data set's plan uses; the same input always gives the same id, so a re-run finds the copy of an interrupted one. */
+function derivedPlanId(sid: string, id: string): string {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < sid.length; i++) {
+    const c = sid.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return `${id}-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`
+}
 
 /** Bundled data sets in their menu order, then other plain ids, then uploads (each sorted). */
 function orderGroups(ids: string[]): string[] {
@@ -501,7 +537,6 @@ function migrate(): { index: PlanIndex; written: boolean } {
     return { index: before ?? { lastPlanId: null, plans: [] }, written }
   }
 
-  const remap = new Map<string, string>()
   /** Ids this run listed; the plans an old index named active are only reopened when they are among them. */
   const added = new Set<string>()
   const groupFirst = new Map<string, string>()
@@ -510,6 +545,12 @@ function migrate(): { index: PlanIndex; written: boolean } {
   const loose: LooseRecord[] = []
   const stamped: PlanEntry[] = []
   const countOf = (dataSet: string | null) => plans.filter(p => p.dataSet === dataSet)
+
+  /** The id a plan of `sid` gets: its own, or a derived one when another data set's plan already uses it (stable across runs). */
+  const resolveId = (sid: string, id: string): string => {
+    const other = plans.find(p => p.id === id)
+    return other && other.dataSet !== sid ? derivedPlanId(sid, id) : id
+  }
 
   const adoptLoose = (sourceId: string | null, oldKey: string): PlanEntry | null => {
     const raw = localStorage.getItem(oldKey)
@@ -549,13 +590,8 @@ function migrate(): { index: PlanIndex; written: boolean } {
     for (const e of legacy?.plans ?? []) {
       if (listed.has(e.id)) continue
       listed.add(e.id)
-      const existing = plans.find(p => p.id === e.id)
-      const alreadyMigrated = existing?.dataSet === sid
-      let target = e.id
-      if (existing && !alreadyMigrated) {
-        target = crypto.randomUUID()
-        remap.set(e.id, target)
-      }
+      const target = resolveId(sid, e.id)
+      const alreadyMigrated = plans.find(p => p.id === target)?.dataSet === sid
       let list = false
       const bodyKey = g.bodies.get(e.id)
       const body = bodyKey === undefined ? null : localStorage.getItem(bodyKey)
@@ -583,7 +619,22 @@ function migrate(): { index: PlanIndex; written: boolean } {
     if (groupAdded.length > 0) groupFirst.set(sid, groupAdded[0])
     // c. Loose plans: orphan bodies, then the single-plan key.
     for (const id of [...g.bodies.keys()].sort()) {
-      const entry = adoptLoose(sid, g.bodies.get(id)!)
+      const oldKey = g.bodies.get(id)!
+      const target = resolveId(sid, id)
+      if (plans.find(p => p.id === target)?.dataSet === sid) {
+        // A tab on the previous version rewrote a plan this one already migrated: its body is the newer one.
+        const body = localStorage.getItem(oldKey)
+        if (body !== null) {
+          try {
+            localStorage.setItem(planKey(target), body)
+            localStorage.removeItem(oldKey)
+          } catch {
+            g.failed = true // The old key stays; a later start retries.
+          }
+        }
+        continue
+      }
+      const entry = adoptLoose(sid, oldKey)
       if (entry) { stamped.push(entry); if (!groupFirst.has(sid)) groupFirst.set(sid, entry.id) }
     }
     if (g.singleKey !== null) {
@@ -595,7 +646,7 @@ function migrate(): { index: PlanIndex; written: boolean } {
       }
     }
     // d. The plan the group reopens.
-    const legacyActive = legacy === null ? undefined : (remap.get(legacy.activePlanId) ?? legacy.activePlanId)
+    const legacyActive = legacy === null ? undefined : resolveId(sid, legacy.activePlanId)
     const active = adoptedSingle.get(sid) ?? (legacyActive !== undefined && added.has(legacyActive) && plans.some(p => p.id === legacyActive && p.dataSet === sid) ? legacyActive : undefined) ?? groupFirst.get(sid)
     if (active !== undefined) groupActive.set(sid, active)
   }
@@ -633,7 +684,7 @@ function migrate(): { index: PlanIndex; written: boolean } {
   for (const g of groups.values()) {
     for (const [id, oldKey] of g.corruptBodies) {
       try {
-        const target = planKey(remap.get(id) ?? id) + CORRUPT_SUFFIX
+        const target = planKey(resolveId(g.sourceId, id)) + CORRUPT_SUFFIX
         if (localStorage.getItem(target) !== null) continue
         const raw = localStorage.getItem(oldKey)
         if (raw === null) continue
@@ -688,6 +739,8 @@ export function removeCustomPlans(keepSourceId?: string): void {
       if (keep === undefined || !isStorageKeyOf(key, keep)) keys.push(key)
     }
     for (const key of keys) localStorage.removeItem(key)
+    // Plans of a removed upload are never memory-only plans, whatever the stored list says.
+    for (const p of usePlansStore.getState().plans) if (drops(p)) pending.delete(p.id)
 
     const raw = localStorage.getItem(PLAN_LIST_KEY)
     const stored = raw === null ? null : parseStoredIndex(raw)
@@ -700,7 +753,6 @@ export function removeCustomPlans(keepSourceId?: string): void {
       localStorage.removeItem(planKey(p.id))
       localStorage.removeItem(planKey(p.id) + CORRUPT_SUFFIX)
     }
-    for (const p of usePlansStore.getState().plans) if (drops(p)) pending.delete(p.id)
   } catch {
     // localStorage unavailable — ignore.
   }
@@ -723,6 +775,11 @@ export function activateDataSet(sourceId: string): void {
   if (id === usePlansStore.getState().sourceId) return
   // Only one custom upload exists at a time; drop plans of replaced ones.
   if (isCustomSourceId(id)) removeCustomPlans(id)
+  if (dataSetRemoved) {
+    // The tab's upload was removed elsewhere: its plans must not come back through `pending`.
+    const left = usePlansStore.getState().sourceId
+    for (const p of usePlansStore.getState().plans) if (p.dataSet === left) pending.delete(p.id)
+  }
   dataSetRemoved = false
   lastSynced = null
 
@@ -802,9 +859,11 @@ export function syncPlanIndex(): string | null {
   }
   if (raw === null) return null
   if (pending.size === 0 && lastSynced?.raw === raw) return lastSynced.lastPlanId
-  const stored = parseStoredIndex(raw)
-  if (stored === null) return null
-  lastSynced = { raw, lastPlanId: stored.lastPlanId }
+  const parsed = parseStoredIndex(raw)
+  if (parsed === null) return null
+  lastSynced = { raw, lastPlanId: parsed.lastPlanId }
+  // Plans of no data set (a rebuilt list) join the one loaded here, as activation does; the next write stores that.
+  const stored = { ...parsed, plans: parsed.plans.map(p => (p.dataSet === null ? { ...p, dataSet: sourceId } : p)) }
 
   const mineMem = plansOfDataSet(memory, sourceId)
   if (!stored.plans.some(p => p.dataSet === sourceId)) {

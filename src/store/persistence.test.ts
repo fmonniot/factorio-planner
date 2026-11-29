@@ -688,6 +688,9 @@ describe('migration of older layouts', () => {
     unsub = restart(unsub)
     expect(store[legacyPlanIndexKey('nullius') + ':corrupt']).toBe('not json')
     expect(storedList().plans.map(p => [p.name, p.dataSet])).toEqual([['Plan 1', 'nullius'], ['Plan 2', 'nullius']])
+    const [plan1, plan2] = storedList().plans
+    expect(JSON.parse(store[planKey(plan1.id)]).blocks[0].name, 'old id a is Plan 1').toBe('A')
+    expect(JSON.parse(store[planKey(plan2.id)]).blocks[0].name, 'old id b is Plan 2').toBe('B')
     useGameDataStore.setState({ status: loadedStatus('nullius') })
     expect(oldKeys()).toEqual([])
   })
@@ -1543,6 +1546,99 @@ describe('one plan list', () => {
   })
 })
 
+
+describe('review hardening', () => {
+  let unsub: () => void
+  beforeEach(() => { unsub = initAppStatePersistence() })
+  afterEach(() => { unsub(); vi.useRealTimers() })
+
+  const UP = 'custom:x.json#0000000a'
+  const load = (id: string) => useGameDataStore.setState({ status: loadedStatus(id) })
+  const plans = () => usePlansStore.getState().plans
+  const idsInList = () => storedList().plans.map(p => p.id)
+
+  it('R1: plans of an upload another tab removed are not written back when this tab then picks another data set', () => {
+    load(UP)
+    createPlan()
+    removeCustomPlans() // Another tab picked a bundled data set.
+    renamePlan(plans()[0].id, 'Renamed')
+    expect(storedList().plans.some(p => p.dataSet === UP)).toBe(false)
+    load('nullius')
+    expect(storedList().plans.some(p => p.dataSet === UP)).toBe(false)
+    expect(plansOf('nullius').length).toBeGreaterThan(0)
+  })
+
+  it('R2: a body an old tab rewrote after the migration replaces the migrated one instead of becoming a new plan', () => {
+    seedLegacyIndex('nullius', 'n1', [['n1', 'N', 'old']])
+    unsub = restart(unsub)
+    const edited = planBody('edited')
+    store[legacyPlanKey('nullius', 'n1')] = edited
+    unsub = restart(unsub)
+    expect(idsInList()).toEqual(['n1'])
+    expect(store[planKey('n1')]).toBe(edited)
+    expect(store[legacyPlanKey('nullius', 'n1')]).toBeUndefined()
+  })
+
+  it('R3: an old :corrupt copy follows the plan of its own data set when two data sets used the same plan id', () => {
+    seedLegacyIndex('nullius', 'p', [['p', 'In nullius', 'nullius body']])
+    seedLegacyIndex(UP, 'p', [['p', 'In upload', 'upload body']])
+    store[legacyPlanKey('nullius', 'p') + ':corrupt'] = 'bad nullius'
+    store[legacyPlanKey(UP, 'p') + ':corrupt'] = 'bad upload'
+    unsub = restart(unsub)
+    const upload = plansOf(UP)[0]
+    expect(upload.id).not.toBe('p')
+    expect(store[planKey('p') + ':corrupt']).toBe('bad nullius')
+    expect(store[planKey(upload.id) + ':corrupt']).toBe('bad upload')
+  })
+
+  it('R4: a migration that died before the list was written gives a collided plan the same id on the next start', () => {
+    seedLegacyIndex('nullius', 'p', [['p', 'In nullius', 'nullius body']])
+    seedLegacyIndex(UP, 'p', [['p', 'In upload', 'upload body']])
+    const uploadBody = store[legacyPlanKey(UP, 'p')]
+    const allow = refuseWrites(k => k === PLAN_LIST_KEY)
+    unsub = restart(unsub)
+    allow()
+    unsub = restart(unsub)
+    const upload = plansOf(UP)[0]
+    expect(store[planKey(upload.id)]).toBe(uploadBody)
+    expect(Object.keys(store).filter(k => k.startsWith(PLAN_KEY_PREFIX) && !k.endsWith(':corrupt')).sort()).toEqual([planKey('p'), planKey(upload.id)].sort())
+  })
+
+  it('R5: opening a plan whose stored body is only formatted differently does not count as an edit', () => {
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: 'a', plans: [{ id: 'a', name: 'A', dataSet: 'nullius', updatedAt: T0 }] })
+    store[planKey('a')] = JSON.stringify(JSON.parse(planBody('Pretty')), null, 2)
+    load('nullius')
+    expect(useBlockStore.getState().blocks[0].name).toBe('Pretty')
+    expect(storedList().plans[0].updatedAt).toBe(T0)
+    expect(plans()[0].updatedAt).toBe(T0)
+  })
+
+  it('R6: a list another tab rebuilt (plans of no data set) is adopted, not read as a removed upload', () => {
+    load(UP)
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: null, plans: plans().map(p => ({ ...p, dataSet: null })) })
+    syncPlanIndex()
+    expect(createPlan()).toEqual({ type: 'ok' })
+    expect(plansOf(UP).length).toBe(2)
+    expect(plansOfDataSet(plans(), UP).length).toBe(2)
+  })
+
+  it('R6: a bundled tab still lists its plans after the list was rebuilt', () => {
+    load('nullius')
+    store[PLAN_LIST_KEY] = JSON.stringify({ lastPlanId: null, plans: plans().map(p => ({ ...p, dataSet: null })) })
+    syncPlanIndex()
+    expect(plansOfDataSet(plans(), 'nullius').length).toBe(1)
+  })
+
+  it('R7: a list that became unreadable mid-session is quarantined and the plans other tabs made are kept', () => {
+    load('nullius')
+    store[planKey('other')] = planBody('Other tab')
+    store[PLAN_LIST_KEY] = 'garbage'
+    expect(createPlan()).toEqual({ type: 'ok' })
+    expect(store[PLAN_LIST_KEY + ':corrupt']).toBe('garbage')
+    expect(idsInList()).toContain('other')
+    expect(plans().some(p => p.id === 'other')).toBe(true)
+  })
+})
 
 describe('plan names and files', () => {
   it('planNameFromFileName strips the last extension and cuts to 60', () => {

@@ -508,7 +508,8 @@ stored list, and the app saves to `localStorage` on every change:
     not known (a plan migrated from the global key with no stored data set choice, or rebuilt from an
     unreadable list). The next data set loaded takes every plan whose `dataSet` is `null`.
   - `updatedAt` is an ISO time: the last autosave that changed the plan's content, else its creation or
-    migration. Opening a plan rewrites the same content, which is not a change; renaming is not either.
+    migration. Opening a plan rewrites the same content, which is not a change (a body that only differs in formatting
+    or in an older shape counts as the same); renaming is not either.
   - `lastPlanId` is the plan the last tab opened (any data set), or `null`.
 - `factorio-planner:plan:<planId>` (`planKey`) holds one plan's `AppState`. An exported file adds a
   `dataSet` stamp (`PlanDataSetStamp`, `src/data/schema.ts`), read by `parsePlanDataSetStamp` and never
@@ -533,14 +534,17 @@ version (which keeps writing the old keys) is merged at the next start. Per data
 bundled data sets, other ids, uploads:
 
 1. Plans an old index lists ("stable") keep their id and name and get `dataSet` from the old key. A plan
-   whose id another data set already holds gets a fresh id. Each body is copied to `plan:<planId>` and
+   whose id another data set already holds gets a derived id (the old id plus a hash of the data set's id, so
+   an interrupted run finds the same id again). Each body is copied to `plan:<planId>` and
    the old body removed right after, one plan at a time; the old index stays until the list is written,
    so a crash or a re-run finds the plans again (a plan with a new body and no old one is listed, and a
    plan deleted since is not brought back). A body that cannot be copied (quota) stays under its old key
    and its data set's old index is kept: that plan is not listed this session and is moved at a later
    start.
 2. Loose plans get a fresh id, are named "Plan N" and listed after the stable ones: bodies no readable old
-   index lists (all of them when the old index was unreadable, which is moved to `<indexKey>:corrupt`), then
+   index lists, in sorted old-id order (all of them when the old index was unreadable, which is moved to
+   `<indexKey>:corrupt`; a body whose id the list already holds for that data set, rewritten by a tab on the
+   previous version, replaces that plan's body instead), then
    the data set's single-plan key, then the global key. The global key goes to the stored data set choice
    when that is a bundled data set, else to `dataSet` `null`. Their old keys are removed only after the
    list that names the copies has been written; a failed list write drops the copies again and keeps every
@@ -549,7 +553,8 @@ bundled data sets, other ids, uploads:
    earlier, so activation reopens the former active plan. `lastPlanId` is the former active plan of the
    data set the stored choice names (else of the first upload); on a re-run it is the newly adopted
    single plan of that data set, else the stored one.
-4. Old `plan:<sourceId>/<planId>:corrupt` copies move to `plan:<planId>:corrupt` unless one exists;
+4. Old `plan:<sourceId>/<planId>:corrupt` copies move to `plan:<planId>:corrupt` (of the plan's derived id
+   when it has one) unless one exists;
    old `plan-index:*:corrupt` keys stay.
 
 An upload's old keys already carry its full source id, so its plans get `dataSet = custom:<file>#<fp>`
@@ -570,7 +575,10 @@ plan leaves it alone. A tab whose open plan was deleted elsewhere switches to th
 plan of its data set; edits are autosaved, and the autosave syncs first so it never recreates the deleted
 plan's key. The sync only runs while the data set is loaded and matches the tab's. Plans that storage
 refused to list (quota exceeded) stay in this tab's memory, across data set switches, until a later write
-succeeds, and are not treated as deleted elsewhere. An unreadable list is only recovered at startup. When
+succeeds, and are not treated as deleted elsewhere. Plans of no data set in the stored list (a list another
+tab rebuilt) are taken by this tab's data set when it merges them, and stored with the next write. An
+unreadable list is recovered at startup; a tab that finds it unreadable when it writes keeps a
+`<listKey>:corrupt` copy and adds the plans found under their keys (no data set) before writing. When
 the stored list has no plan of this tab's upload, another tab replaced the upload (`removeCustomPlans`
 rewrites the list without it and removes its plan keys), and this tab then stops writing. Limitations: a
 plan deleted here while storage refuses the list write reappears at the next sync; work in a memory-only
