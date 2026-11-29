@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    // Worker threads start faster than the default forked processes, and no test needs a process of its own.
+    // Set at the root, which the three inline projects below inherit. Worker threads start faster than the default forked processes, and no test needs a process of its own.
     pool: 'threads',
     projects: [
       {
