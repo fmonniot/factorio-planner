@@ -476,6 +476,26 @@ describe('WorkspaceMenu plan import', () => {
         expect(planCount()).toBe(1)
         expect(screen.queryByText(/This plan needs/)).not.toBeInTheDocument()
       })
+
+      it('ignores a file that finishes storing after Cancel, and releases it', async () => {
+        const fake = makeFakeIndexedDb({ version: 2, records: {} })
+        vi.stubGlobal('indexedDB', fake.factory)
+        loadingImport()
+        render(<WorkspaceMenu />)
+        await pick(planFile('up.json', undefined, { id, name: 'mine.json' }))
+        await screen.findByText(/This plan needs the game data file/)
+        let release!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        const slow = new File([json], 'mine.json')
+        slow.text = async () => { await gate; return json }
+        await upload(slow)
+        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+        release()
+        await waitFor(() => expect(fake.records.has(id)).toBe(false))
+        expect(planCount()).toBe(1)
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+        expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+      })
     })
   })
 })

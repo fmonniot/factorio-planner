@@ -2013,6 +2013,38 @@ describe('plan import', () => {
       expect(importUrl).toHaveBeenCalledTimes(1)
     })
 
+    it('refuses a body storage will not take, leaving the open plan and the list as they were', () => {
+      openDataSet('nullius')
+      useBlockStore.getState().addProduct({ id: 'g1', itemId: 'iron-plate', extraRate: 60 })
+      const openId = usePlansStore.getState().activePlanId!
+      const blocksBefore = useBlockStore.getState().blocks
+      const allow = refuseWrites(key => key.startsWith(PLAN_KEY_PREFIX) && key !== planKey(openId))
+      expect(importPlanAsNew(makeState(), 'nullius', 'big.json')).toEqual({ type: 'error', message: 'Could not store the plan.' })
+      allow()
+      expect(usePlansStore.getState().plans.map(p => p.id)).toEqual([openId])
+      expect(storedList().plans.map(p => p.id)).toEqual([openId])
+      expect(usePlansStore.getState().activePlanId).toBe(openId)
+      expect(useBlockStore.getState().blocks).toBe(blocksBefore)
+    })
+
+    it.each([
+      ['its data set fails to load', 'kompetenz-seablock', 'error'],
+      ['its upload is missing', uploadSourceId(JSON.stringify(makeMenuGameData()), 'gone.json'), 'missing-upload'],
+    ])('keeps the stored lastPlanId and the open plan when %s', async (_name, dataSet, opening) => {
+      openDataSet('nullius')
+      const openId = usePlansStore.getState().activePlanId!
+      expect(storedList().lastPlanId).toBe(openId)
+      vi.stubGlobal('indexedDB', makeFakeIndexedDb({ version: 2, records: {} }).factory)
+      useGameDataStore.setState({
+        importGameDataUrl: vi.fn(async () => { useGameDataStore.setState({ status: { type: 'error', message: 'Could not load the game data (HTTP 404)' } }) }),
+      })
+      expect(importPlanAsNew(makeState(), dataSet, 'x.json')).toEqual({ type: 'ok' })
+      await vi.waitFor(() => expect(usePlansStore.getState().opening?.type).toBe(opening))
+      expect(storedList().plans).toHaveLength(2)
+      expect(storedList().lastPlanId).toBe(openId)
+      vi.unstubAllGlobals()
+    })
+
     it('refuses an unknown data set and lists nothing', () => {
       openDataSet('nullius')
       const before = usePlansStore.getState().plans
@@ -2678,6 +2710,16 @@ describe('the plan library', () => {
       expect(importPlanAsNew(imported(), id, 'x.json')).toEqual({ type: 'ok' })
       await vi.waitFor(() => expect(state()).toMatchObject({ sourceId: id, opening: null }))
       expect(storedList().plans[0].dataSet).toBe(id)
+    })
+
+    it('keeps the plan pending when storage refuses the list, and still opens it', async () => {
+      const allow = refuseWrites(key => key === PLAN_LIST_KEY)
+      expect(importPlanAsNew(imported(), 'nullius', 'x.json')).toEqual({ type: 'ok' })
+      await vi.waitFor(() => expect(state().opening).toBeNull())
+      allow()
+      expect(state().plans).toHaveLength(1)
+      expect(state()).toMatchObject({ activePlanId: state().plans[0].id, sourceId: 'nullius' })
+      expect(useBlockStore.getState().blocks[0].name).toBe('Imported')
     })
 
     it('lists nothing when storage refuses the body', () => {

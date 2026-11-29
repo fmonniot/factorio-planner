@@ -128,7 +128,8 @@ test.describe('Plan import', () => {
     await expectPlan(page, 'sea-plan')
     await expectDataset(page, 'Seablock')
     expect(await planNames(page)).toEqual(['Plan 1', 'sea-plan'])
-    await expect(page.getByTestId('import-data-set-mismatch')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Import anyway' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: /^Import "/ })).toHaveCount(0)
 
     await switchToPlan(page, 'Plan 1')
     await expectDataset(page, 'Nullius')

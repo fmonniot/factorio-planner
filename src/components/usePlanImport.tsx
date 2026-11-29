@@ -12,9 +12,9 @@ type ImportDialog =
   /** Reading the plan's data set. */
   | { kind: 'checking'; fileName: string }
   /** The file does not say which game it is for. */
-  | { kind: 'choose-game'; fileName: string; appState: AppState }
+  | { kind: 'choose-game'; fileName: string; appState: AppState; token: number }
   /** The file names an upload this browser does not have. */
-  | { kind: 'needs-file'; fileName: string; appState: AppState; dataSet: string }
+  | { kind: 'needs-file'; fileName: string; appState: AppState; dataSet: string; token: number }
   | {
     kind: 'warning'; fileName: string; appState: AppState; dataSet: string; unknownIds: string[]
     /** Whether the data set came from the file's stamp or from the player's pick. */
@@ -40,8 +40,22 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
   const pendingUpload = useRef<string | null>(null)
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      // Every late result checks `mounted`, so no token bump is needed here.
+      mounted.current = false
+      // A no-op when a plan uses the upload.
+      const id = pendingUpload.current
+      pendingUpload.current = null
+      if (id !== null) void releaseUnusedUpload(id)
+    }
   }, [])
+
+  /** A store that finishes after its dialog was closed (or the owner left) must not resume the import. */
+  function isStale(shown: number, id: string): boolean {
+    if (mounted.current && token.current === shown) return false
+    void releaseUnusedUpload(id)
+    return true
+  }
 
   async function handleFile(file: File) {
     const fileName = file.name
@@ -63,8 +77,8 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
     if (!mounted.current || token.current !== mine) return
     switch (route.type) {
       case 'error': setDialog({ kind: 'error', fileName, message: route.message }); break
-      case 'ask': setDialog({ kind: 'choose-game', fileName, appState: parsed.appState }); break
-      case 'missing-upload': setDialog({ kind: 'needs-file', fileName, appState: parsed.appState, dataSet: route.dataSet }); break
+      case 'ask': setDialog({ kind: 'choose-game', fileName, appState: parsed.appState, token: mine }); break
+      case 'missing-upload': setDialog({ kind: 'needs-file', fileName, appState: parsed.appState, dataSet: route.dataSet, token: mine }); break
       case 'data-set': void run(parsed.appState, fileName, route.dataSet, 'stamp', false); break
     }
   }
@@ -137,6 +151,7 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
           <h2 className="font-semibold text-gray-100 mb-2">Import &quot;{dialog.fileName}&quot;?</h2>
           <div className="flex flex-col items-start gap-2">
             <UploadFilePrompt dataSet={dialog.dataSet} onStored={() => {
+              if (isStale(dialog.token, dialog.dataSet)) return
               pendingUpload.current = dialog.dataSet
               void run(dialog.appState, dialog.fileName, dialog.dataSet, 'stamp', true)
             }} />
@@ -156,6 +171,7 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
           <h2 className="font-semibold text-gray-100 mb-1">Which game is the plan for?</h2>
           <p className="text-gray-300 text-xs mb-3 truncate">{dialog.fileName}</p>
           <DataSetChoice onPick={id => void run(dialog.appState, dialog.fileName, id, 'picked', false)} onUploaded={id => {
+            if (isStale(dialog.token, id)) return
             const previous = pendingUpload.current
             pendingUpload.current = id
             if (previous !== null && previous !== id) void releaseUnusedUpload(previous)
