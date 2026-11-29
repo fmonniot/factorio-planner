@@ -1,5 +1,6 @@
 import { test as base, expect } from '@playwright/test'
 import { PLAN_LIST_KEY, customPlanSourceId } from '../../src/store/sourceId'
+import { UPLOAD_DB_NAME, UPLOAD_DB_VERSION, UPLOAD_STORE_NAME } from '../../src/store/uploadStore'
 
 export interface SeededUpload { filename: string; json: string }
 
@@ -22,6 +23,7 @@ export const test = base.extend<{ seededUpload: SeededUpload | undefined }>({
     const { filename, json } = seededUpload
     const id = customPlanSourceId(filename, JSON.parse(json).modSet)
     const origin = new URL(baseURL!).origin
+    // The plan has no stored body on purpose: a plan without a body opens empty.
     const list = {
       lastPlanId: 'seeded',
       plans: [{ id: 'seeded', name: 'Plan 1', dataSet: id, updatedAt: '2026-01-01T00:00:00.000Z' }],
@@ -35,10 +37,10 @@ export const test = base.extend<{ seededUpload: SeededUpload | undefined }>({
         origin,
         localStorage: [...(mine?.localStorage ?? []), { name: PLAN_LIST_KEY, value: JSON.stringify(list) }],
         indexedDB: [{
-          name: 'factorio-planner',
-          version: 2,
+          name: UPLOAD_DB_NAME,
+          version: UPLOAD_DB_VERSION,
           stores: [{
-            name: 'game-data',
+            name: UPLOAD_STORE_NAME,
             autoIncrement: false,
             indexes: [],
             records: [{ key: id, value: { json, filename, uploadedAt: '2026-01-01T00:00:00.000Z' } }],

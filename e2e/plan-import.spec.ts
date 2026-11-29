@@ -5,6 +5,7 @@ import { selectDataset, exportPlan, pickPlanFile, libraryView, expectPlanOpen, e
 import { planTrigger, planNames, switchToPlan, deleteActivePlan } from './support/planMenu'
 import { uploadFile, fixtureGameJson, withExtraMod, storedUploads } from './support/uploads'
 import { loadPlanObject } from './support/loadPlan'
+import { parseAppState } from '../src/data/loader'
 
 const FIXTURE = path.resolve('e2e/fixtures/block-connection.json')
 
@@ -56,13 +57,13 @@ async function expectPlanOne(page: Page) {
 const planOne = () => {
   const stamp = '2026-01-01T00:00:00.000Z'
   const block = (n: number, name: string, products: object[]) => ({
-    id: `b${n}`, name, products, noImportItems: [], inputConnections: [],
+    id: `b${n}`, name, products, inputConnections: [],
     rootPlan: { id: `rp${n}`, name: 'Main', nodes: [], subPlans: [], createdAt: stamp, updatedAt: stamp },
   })
-  return {
+  return parseAppState({
     blocks: [block(1, 'Factory', [{ id: 'q1', itemId: 'nullius-hydrogen', extraRate: 250 }]), block(2, 'Block 2', [])],
     activeBlockId: 'b1',
-  }
+  })
 }
 
 // The plan list is seeded once (a reload keeps what was imported since), so the tests start on Plan 1 alone.

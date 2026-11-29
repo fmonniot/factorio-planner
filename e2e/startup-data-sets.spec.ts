@@ -308,8 +308,8 @@ test.describe('startup and data sets', () => {
     // The checked menu item still reads Seablock, and the old waits passed here; the positive wait must not.
     // The state is settled, so a short timeout fails the positive waits; run one after the other so each is evaluated
     // on its own, and name the step that failed so a slow poll is not mistaken for it.
-    await expect(expectPlanOpen(page, { timeout: 250 })).rejects.toThrow(/the plan opens/)
-    await expect(expectDataset(page, 'Seablock', { timeout: 250 })).rejects.toThrow(/the plan opens/)
+    await expect(expectPlanOpen(page, { timeout: 1000 })).rejects.toThrow(/the plan opens/)
+    await expect(expectDataset(page, 'Seablock', { timeout: 1000 })).rejects.toThrow(/the plan opens/)
     // The menu's own check does read Seablock; only the plan-open step above is what fails.
     const menu = await openAppMenu(page)
     await expect(menu.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveAccessibleDescription('Seablock')

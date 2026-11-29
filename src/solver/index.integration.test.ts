@@ -805,7 +805,8 @@ describe('credit passes on the bundled plans', () => {
   }, 60000)
 })
 
-// Plans that broke the solver or the table once, kept in e2e/fixtures: solved here, with no browser.
+// Plans that broke the solver once, kept in e2e/fixtures: solved here, with no browser. Their e2e specs stay: the
+// table rendering of the same plans (TreeView.buildColumns, the chip quantities) is not covered by these.
 describe('plans that once broke the solver', () => {
   const solveFixture = (name: string) =>
     solveAll(parseAppState(JSON.parse(readFileSync(resolve(import.meta.dirname, '../../e2e/fixtures', name), 'utf-8'))).blocks, gameData)
@@ -814,7 +815,9 @@ describe('plans that once broke the solver', () => {
   // The "Chemical Science" plan holds two nodes of nullius-ammonia-barrel: two identical stoichiometry columns made a
   // rank-deficient system and rates like 7.8e16/min.
   it('a recipe that appears twice does not blow up the rates (barrel-rate-regression)', () => {
-    const nodes = nodesOf(solveFixture('barrel-rate-regression.json'))
+    const all = solveFixture('barrel-rate-regression.json')
+    expect(all.errors, 'no block failed to solve').toEqual({})
+    const nodes = nodesOf(all)
     expect(nodes.length).toBeGreaterThan(0)
     for (const n of nodes) {
       for (const v of [n.throughput, n.machineCountExact, n.powerKw, ...Object.values(n.inputRates), ...Object.values(n.outputRates)]) {
@@ -828,6 +831,7 @@ describe('plans that once broke the solver', () => {
   it('recipes that form a cycle in the producer graph solve without throwing (infinite-recursion-methane)', () => {
     let all!: ReturnType<typeof solveFixture>
     expect(() => { all = solveFixture('infinite-recursion-methane.json') }).not.toThrow()
+    expect(all.errors, 'no block failed to solve').toEqual({})
     const nodes = nodesOf(all)
     expect(nodes.some(n => n.throughput > 0)).toBe(true)
     for (const n of nodes) expectNonNegativeFinite(n.throughput, n.recipeNodeId)
