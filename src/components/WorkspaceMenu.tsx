@@ -5,7 +5,7 @@ import { useUiStore } from '../store/uiStore'
 import { useBlockStore, selectAppState } from '../store/blockStore'
 import { usePlansStore, selectActivePlanEntry } from '../store/plansStore'
 import { customSourceId, customDisplayName, customFingerprint, isCustomSourceId, normalizeDatasetId, GAME_DATA_SOURCE_KEY } from '../store/sourceId'
-import { listUploadIds, loadUpload, saveUpload, uploadSourceId } from '../store/uploadStore'
+import { listUploadIds, loadUpload, saveUpload, uploadSourceId, UploadsBlockedError } from '../store/uploadStore'
 import { GameDataLoadError } from '../data/loader'
 import { storedLastDataSet, checkPlanImport, importPlanAsNew, exportFileName, exportPlanJson, makeDataSetStamp, dataSetMismatchMessage } from '../store/persistence'
 import type { AppState, GameData, PlanDataSetStamp } from '../data/types'
@@ -82,7 +82,10 @@ function useGameDataSource(): GameDataSource {
   const [uploadIds, setUploadIds] = useState<string[]>([])
 
   function refreshUploads() {
-    listUploadIds().then(setUploadIds).catch(() => { /* keep the list shown */ })
+    listUploadIds().then(setUploadIds).catch((err) => {
+      // Any other failure keeps the list shown.
+      if (err instanceof UploadsBlockedError) reportError('Could not read the stored uploads', err)
+    })
   }
 
   useEffect(() => {
@@ -107,8 +110,9 @@ function useGameDataSource(): GameDataSource {
         importJson(up.json, customSourceId(up.filename))
         setSelectedValue(id)
         setUploadIds(ids)
-      } catch {
-        // No readable stored upload: stay empty.
+      } catch (err) {
+        // No readable stored upload: stay empty, but say when another tab is in the way.
+        if (err instanceof UploadsBlockedError && !superseded()) reportError('Could not read the stored uploads', err)
       }
     })()
     return () => { cancelled = true }
@@ -127,20 +131,21 @@ function useGameDataSource(): GameDataSource {
   function selectServerDataset(id: ServerDatasetId) {
     // A radio item fires on the current choice too; reloading would do nothing
     // useful. After an error, picking it again retries.
+    // It still counts as a pick: it cancels one that is waiting on a read.
+    pickSeq.current++
+    userPickedRef.current = true
     if (id === selectedValue && useGameDataStore.getState().status.type !== 'error') return
     const dataset = SERVER_DATASETS.find(d => d.id === id)
     if (!dataset) return
-    pickSeq.current++
-    userPickedRef.current = true
     setSelectedValue(id)
     localStorage.setItem(GAME_DATA_SOURCE_KEY, id)
     void importUrl(dataset.url, dataset.id)
   }
 
   async function selectUpload(sourceId: string) {
-    if (sourceId === selectedValue && useGameDataStore.getState().status.type !== 'error') return
     const seq = ++pickSeq.current
     userPickedRef.current = true
+    if (sourceId === selectedValue && useGameDataStore.getState().status.type !== 'error') return
     let up: Awaited<ReturnType<typeof loadUpload>>
     try {
       up = await loadUpload(sourceId)
@@ -177,7 +182,11 @@ function useGameDataSource(): GameDataSource {
       else reportError('Could not store the uploaded file', err)
       return
     }
-    if (seq !== pickSeq.current) return
+    if (seq !== pickSeq.current) {
+      // A later pick won, but the file is stored: list it.
+      refreshUploads()
+      return
+    }
     localStorage.removeItem(GAME_DATA_SOURCE_KEY)
     // The unfingerprinted id: the store appends the fingerprint itself.
     importJson(json, customSourceId(file.name))

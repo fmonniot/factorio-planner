@@ -734,4 +734,48 @@ describe('WorkspaceMenu uploads', () => {
     await waitFor(() => expect(importGameData).toHaveBeenCalledTimes(1))
     expect(importGameData).toHaveBeenCalledWith(bJson, customSourceId('b.json'))
   })
+  it('cancels a pending upload pick when the checked data set is picked again', async () => {
+    let release!: () => void
+    const getGate = new Promise<void>(r => { release = r })
+    const aJson = menuJson('2.0.1')
+    const records = { [idOf('a.json')]: record(aJson, 'a.json') }
+    stubIdb({ records })
+    localStorage.setItem(KEY, 'nullius')
+    render(<WorkspaceMenu />)
+    await openMenu()
+    const a = await screen.findByRole('menuitemradio', { name: 'a.json' })
+    vi.unstubAllGlobals()
+    stubIdb({ records, getGate })
+    await userEvent.click(a)
+    await openMenu()
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Nullius' }))
+    release()
+    await new Promise(r => setTimeout(r, 10))
+    expect(importGameData, 'the slow upload is abandoned').not.toHaveBeenCalled()
+    await openMenu()
+    expect(screen.getByRole('menuitemradio', { name: 'Nullius' })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('says to close the other tabs when they block reading the stored uploads at the start', async () => {
+    stubIdb({ blocked: true })
+    render(<WorkspaceMenu />)
+    expect(await screen.findByText('Error loading data')).toHaveAttribute('data-tip', expect.stringContaining('Close the other Factorio Planner tabs'))
+  })
+
+  it('lists an upload that was stored while a later pick took over', async () => {
+    let release!: () => void
+    const putGate = new Promise<void>(r => { release = r })
+    stubIdb({ putGate })
+    localStorage.setItem(KEY, 'nullius')
+    render(<WorkspaceMenu />)
+    await upload('mine.json')
+    await openMenu()
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Nullius' }))
+    release()
+    await new Promise(r => setTimeout(r, 20))
+    await openMenu()
+    expect(await screen.findByRole('menuitemradio', { name: 'mine.json' })).toHaveAttribute('aria-checked', 'false')
+    expect(importGameData, 'the stale upload is not loaded').not.toHaveBeenCalled()
+    expect(screen.getByRole('menuitemradio', { name: 'Nullius' })).toHaveAttribute('aria-checked', 'true')
+  })
 })

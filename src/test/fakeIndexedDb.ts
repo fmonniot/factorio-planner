@@ -11,11 +11,19 @@ export interface FakeIndexedDbOptions {
   failWrites?: boolean
   /** Delay the result of `get` until this promise settles. */
   getGate?: Promise<void>
-  /** Make `open` fire `onblocked` instead of succeeding. */
-  blocked?: boolean
+  /** Delay the result of `put` until this promise settles. */
+  putGate?: Promise<void>
+  /**
+   * Make `open` fire `onblocked`. `true` never lets it succeed; `'later'` lets
+   * it succeed afterwards, like the real thing once the other tabs close.
+   */
+  blocked?: boolean | 'later'
+  /** Fail the request of this operation (`get`, `put` or `delete`) on this key. */
+  failRequest?: (op: string, key: string) => boolean
 }
 
 type Handler = (() => void) | null | undefined
+type ErrorHandler = ((event: { preventDefault(): void }) => void) | null | undefined
 
 export function makeFakeIndexedDb(opts: FakeIndexedDbOptions = {}) {
   let version = opts.version ?? 0
@@ -25,21 +33,51 @@ export function makeFakeIndexedDb(opts: FakeIndexedDbOptions = {}) {
   const later = (fn: () => void, gate?: Promise<void>) => { void (gate ?? Promise.resolve()).then(fn) }
 
   let outstanding = 0
+  // Set while the upgrade transaction runs: a request error nobody prevents, or
+  // an exception thrown by a callback, aborts the whole upgrade, as in a browser.
+  let upgrading = false
+  let upgradeAborted = false
 
-  function request<T>(compute: () => T, gate?: Promise<void>) {
-    const req: { result: T | undefined; error: unknown; onsuccess?: Handler; onerror?: Handler } = { result: undefined, error: null }
+  function request<T>(compute: () => T, gate?: Promise<void>, fails = false) {
+    const req: { result: T | undefined; error: unknown; onsuccess?: Handler; onerror?: ErrorHandler } = { result: undefined, error: null }
     outstanding++
-    later(() => { req.result = compute(); try { req.onsuccess?.() } finally { outstanding-- } }, gate)
+    later(() => {
+      try {
+        if (fails) {
+          req.error = new Error('request failed')
+          let prevented = false
+          req.onerror?.({ preventDefault: () => { prevented = true } })
+          if (!prevented && upgrading) upgradeAborted = true
+        } else {
+          req.result = compute()
+          req.onsuccess?.()
+        }
+      } catch (err) {
+        if (!upgrading) throw err
+        upgradeAborted = true
+      } finally { outstanding-- }
+    }, gate)
     return req
   }
+  const fails = (op: string, key: string) => opts.failRequest?.(op, key) ?? false
 
   function makeStore() {
     return {
-      get: (key: string) => { log.push(`get:${key}`); return request(() => structuredClone(records.get(key)), opts.getGate) },
+      get: (key: string) => { log.push(`get:${key}`); return request(() => structuredClone(records.get(key)), opts.getGate, fails('get', key)) },
       getKey: (key: string) => { log.push(`getKey:${key}`); return request(() => (records.has(key) ? key : undefined)) },
       getAllKeys: () => { log.push('getAllKeys'); return request(() => [...records.keys()]) },
-      put: (value: unknown, key: string) => { log.push(`put:${key}`); if (!opts.failWrites) records.set(key, structuredClone(value)); return request(() => key) },
-      delete: (key: string) => { log.push(`delete:${key}`); if (!opts.failWrites) records.delete(key); return request(() => undefined) },
+      put: (value: unknown, key: string) => {
+        log.push(`put:${key}`)
+        const fail = fails('put', key)
+        if (!opts.failWrites && !fail) records.set(key, structuredClone(value))
+        return request(() => key, opts.putGate, fail)
+      },
+      delete: (key: string) => {
+        log.push(`delete:${key}`)
+        const fail = fails('delete', key)
+        if (!opts.failWrites && !fail) records.delete(key)
+        return request(() => undefined, undefined, fail)
+      },
     }
   }
 
@@ -76,7 +114,10 @@ export function makeFakeIndexedDb(opts: FakeIndexedDbOptions = {}) {
         onupgradeneeded?: ((event: { oldVersion: number }) => void) | null
       } = { result: null, error: null, transaction: null }
       later(() => {
-        if (opts.blocked) { req.onblocked?.(); return }
+        if (opts.blocked) {
+          req.onblocked?.()
+          if (opts.blocked !== 'later') return
+        }
         const db = makeDb()
         req.result = db
         const target = wanted ?? 1
@@ -86,10 +127,27 @@ export function makeFakeIndexedDb(opts: FakeIndexedDbOptions = {}) {
           db.objectStoreNames = { contains: () => created }
           db.createObjectStore = () => { created = true; return makeStore() }
           req.transaction = { objectStore: makeStore }
-          req.onupgradeneeded?.({ oldVersion })
-          version = target
+          const before = new Map(records)
+          upgrading = true
+          upgradeAborted = false
+          try { req.onupgradeneeded?.({ oldVersion }) } catch { upgradeAborted = true }
+          // Requests the upgrade handler queued run before the open reports success.
+          const finish = () => {
+            if (outstanding > 0) { setTimeout(finish, 0); return }
+            upgrading = false
+            if (upgradeAborted) {
+              records.clear()
+              for (const [k, v] of before) records.set(k, v)
+              req.error = new Error('upgrade aborted')
+              req.onerror?.()
+              return
+            }
+            version = target
+            req.onsuccess?.()
+          }
+          later(() => later(finish))
+          return
         }
-        // Requests the upgrade handler queued run before the open reports success.
         later(() => later(() => req.onsuccess?.()))
       })
       return req

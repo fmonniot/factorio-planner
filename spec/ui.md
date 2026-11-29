@@ -697,7 +697,7 @@ The workspace menu's Game data group (`useGameDataSource` in `WorkspaceMenu.tsx`
 - one item per stored upload, labelled with its file name (with the fingerprint in brackets when two
   stored uploads share a name), listed by name below the bundled data sets.
 
-Picking the checked data set again does nothing, unless its last load failed (then it retries).
+Picking the checked data set again loads nothing, unless its last load failed (then it retries), but it still cancels an upload pick that is waiting on its read.
 Each bundled item shows its data set's version and mod and recipe counts, loaded or not (see
 [Workspace menu](#workspace-menu)); the checked upload shows the same line once loaded. Picking
 a bundled data set remembers the choice in `localStorage` and clears nothing: stored uploads and
@@ -710,7 +710,10 @@ An uploaded file is stored in IndexedDB (database `factorio-planner` version 2, 
 and is validated first: an invalid file is not stored and shows "Error loading data". Uploading a file
 whose name and mod set give an id that is already stored replaces its content for every plan that
 uses it; a different mod set or file name makes a new upload next to the others. A failure to store
-the file shows the same "Error loading data" label and leaves the previous choice checked. An upload
+the file shows the same "Error loading data" label and leaves the previous choice checked. A file stored while a
+later pick took over is not loaded, but it is listed. When another tab blocks the database upgrade, reading the
+stored uploads (at the start or when the menu lists them) shows "Error loading data" with the hint to close the
+other tabs. An upload
 is deleted with the last plan that uses it, after the stored plan list is read again inside the
 database request that deletes it (so a plan another tab just added keeps it); a list that is missing
 or unreadable, and a memory-only plan of this tab, count as use. Deleting a data set's only plan

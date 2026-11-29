@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { listUploadIds, loadUpload, saveUpload, removeUpload, uploadSourceId } from './uploadStore'
+import { listUploadIds, loadUpload, saveUpload, removeUpload, uploadSourceId, UploadsBlockedError } from './uploadStore'
 import { customPlanSourceId } from './sourceId'
 import { useGameDataStore } from './gameDataStore'
 import { makeFakeIndexedDb, type FakeIndexedDbOptions } from '../test/fakeIndexedDb'
@@ -63,6 +63,38 @@ describe('uploadStore', () => {
     expect(fake.version()).toBe(2)
   })
 
+  it('keeps the old entry and still upgrades when the copy cannot be stored', async () => {
+    const modSet = { base: '2.0.1' }
+    const fake = stub({
+      version: 1, records: { custom: { json: JSON.stringify({ modSet }), filename: 'x.json' } },
+      failRequest: (op) => op === 'put',
+    })
+    expect(await listUploadIds()).toEqual([])
+    expect(fake.records.has('custom')).toBe(true)
+    expect(fake.log, 'no delete after a failed put').not.toContain('delete:custom')
+    expect(fake.version()).toBe(2)
+  })
+
+  it('still upgrades when reading or deleting the old entry fails', async () => {
+    const modSet = { base: '2.0.1' }
+    const record = { custom: { json: JSON.stringify({ modSet }), filename: 'x.json' } }
+    const a = stub({ version: 1, records: record, failRequest: (op) => op === 'get' })
+    expect(await listUploadIds()).toEqual([])
+    expect(a.version()).toBe(2)
+    vi.unstubAllGlobals()
+    const b = stub({ version: 1, records: record, failRequest: (op) => op === 'delete' })
+    await listUploadIds()
+    expect(b.version()).toBe(2)
+  })
+
+  it('the fake aborts an upgrade whose request fails unhandled', async () => {
+    const fake = stub({ version: 1, records: { custom: rec('x.json') }, failRequest: (op) => op === 'get' })
+    const req = fake.factory.open('x', 2)
+    req.onupgradeneeded = () => { (req.transaction as unknown as IDBTransaction).objectStore('s').get('custom') }
+    await new Promise<void>(r => { req.onerror = () => r(); req.onsuccess = () => r() })
+    expect(fake.version()).toBe(1)
+  })
+
   it('creates the store when there is no database yet', async () => {
     const fake = stub({ version: 0 })
     expect(await listUploadIds()).toEqual([])
@@ -79,6 +111,14 @@ describe('uploadStore', () => {
       expect(fake.records.has(ID)).toBe(true)
       expect(await removeUpload(ID, () => true)).toBe(true)
       expect(fake.records.has(ID)).toBe(false)
+    })
+
+    it('asks in the same task that issues the delete', async () => {
+      const fake = stub({ records: { [ID]: rec('a.json') } })
+      let logAtAsk: string[] = []
+      await removeUpload(ID, () => { logAtAsk = [...fake.log]; return true })
+      expect(logAtAsk.at(-1)).toBe(`getKey:${ID}`)
+      expect(fake.log.at(-1)).toBe(`delete:${ID}`)
     })
 
     it('does not ask for a missing upload, and asks once for a stored one', async () => {
@@ -108,5 +148,13 @@ describe('uploadStore', () => {
   it('rejects with a hint to close other tabs when the upgrade is blocked', async () => {
     stub({ blocked: true })
     await expect(listUploadIds()).rejects.toThrow('Close the other Factorio Planner tabs')
+    await expect(listUploadIds()).rejects.toBeInstanceOf(UploadsBlockedError)
+  })
+
+  it('closes a connection that opens after the blocked open was rejected', async () => {
+    const fake = stub({ blocked: 'later' })
+    await expect(listUploadIds()).rejects.toThrow('Close the other')
+    await new Promise(r => setTimeout(r, 20))
+    expect(fake.closes()).toBe(1)
   })
 })

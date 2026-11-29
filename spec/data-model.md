@@ -622,8 +622,12 @@ Uploaded game-data files live in IndexedDB, apart from the plans (`src/store/upl
 - Version 1 held one upload at the key `custom` as `{ json, filename }`. The upgrade to version 2 re-keys it by
   `customPlanSourceId(filename, modSet)`, so the plans already stamped with that id match without a change to the
   plan list. An entry that cannot be read (corrupt, no `modSet`) is left at `custom` and no longer listed; the
-  upgrade still completes. The upgrade is one way, and is blocked while an older tab holds the database open
-  (the new tab says to close the other tabs).
+  upgrade still completes. So does one whose get, put or delete request fails (say the copy hits the storage
+  quota): the entry stays at `custom`, and the delete only follows a stored copy. `modSet` is read by
+  `parseModSet` (`ModSetOnlySchema`), not by `GameDataSchema` (its refinements forbid `.pick()`); a loader test
+  keeps both reading the same mod set, since a different one would change the id. The upgrade is one way, and is blocked while an older tab holds the database open
+  (the new tab says to close the other tabs: the open rejects with `UploadsBlockedError`, which the start and
+  the list refresh show as "Error loading data"; a connection that opens later, once nothing blocks, is closed).
 - `releaseUnusedUpload` (`persistence.ts`) deletes an upload when no plan uses it. The stored plan list is read
   again inside the database request that issues the delete, so a plan stored by another tab meanwhile keeps the
   upload; a missing or unreadable list and a memory-only plan of this tab count as use. `deletePlan` calls it.

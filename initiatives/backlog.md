@@ -15,6 +15,8 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 
 - [ ] **Re-activating the same upload keeps a tab read-only.** `activateDataSet` returns early when the id equals the current `sourceId` (`src/store/persistence.ts:723`), so `dataSetRemoved` is never cleared: after another tab removed this tab's upload, re-uploading the same file leaves the tab unable to save until a reload.
 
+- [ ] **A failed pick unloads the loaded data set.** When a pick fails before anything new has loaded (say the upload was removed from another tab), `reportError` in `WorkspaceMenu.tsx` replaces the loaded data set's status: the old data set unloads and "Error loading data" shows while it stays checked. Keep the loaded status and show the error beside it.
+
 ## Sharing
 
 - [ ] **Share a plan by URL.** Encode a plan in a link so it can be shared without exchanging a file; import would open it as a new plan, with the same data-set check as a file import. Size measurements and a proposed design are in [share-by-url/](share-by-url/plan.md).

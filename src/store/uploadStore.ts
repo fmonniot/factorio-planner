@@ -25,24 +25,46 @@ export function uploadSourceId(json: string, filename: string): string {
  * the upgrade transaction, where an exception would abort the whole upgrade.
  */
 export function migrateLegacyUpload(store: IDBObjectStore): void {
+  // A request that fails would abort the upgrade, and every later open would
+  // retry it and fail: keep the failure from reaching the transaction.
+  const keep = (event: Event) => { event.preventDefault() }
   const req = store.get(LEGACY_UPLOAD_KEY)
+  req.onerror = keep
   req.onsuccess = () => {
     try {
       const parsed = StoredUploadSchema.pick({ json: true, filename: true }).safeParse(req.result)
       if (!parsed.success) return
       const { json, filename } = parsed.data
       const id = customPlanSourceId(filename, parseModSet(json))
-      store.put({ json, filename, uploadedAt: new Date().toISOString() }, id)
-      store.delete(LEGACY_UPLOAD_KEY)
+      const put = store.put({ json, filename, uploadedAt: new Date().toISOString() }, id)
+      put.onerror = keep
+      // Only a stored copy lets the old entry go.
+      put.onsuccess = () => {
+        try {
+          store.delete(LEGACY_UPLOAD_KEY).onerror = keep
+        } catch {
+          // Leave the old entry alone.
+        }
+      }
     } catch {
       // Leave the old entry alone.
     }
   }
 }
 
+/** The upgrade waits on another tab that still holds the database open. */
+export class UploadsBlockedError extends Error {
+  constructor() {
+    super('Close the other Factorio Planner tabs to update the stored uploads.')
+    this.name = 'UploadsBlockedError'
+  }
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(UPLOAD_DB_NAME, UPLOAD_DB_VERSION)
+    // Once rejected (blocked), a later success has no one waiting: close it.
+    let settled = false
     req.onupgradeneeded = (event) => {
       const db = req.result
       if (!db.objectStoreNames.contains(UPLOAD_STORE_NAME)) db.createObjectStore(UPLOAD_STORE_NAME)
@@ -51,11 +73,21 @@ function openDb(): Promise<IDBDatabase> {
     }
     req.onsuccess = () => {
       const db = req.result
+      if (settled) { db.close(); return }
+      settled = true
       db.onversionchange = () => db.close()
       resolve(db)
     }
-    req.onerror = () => reject(req.error ?? new Error('Could not open the stored uploads'))
-    req.onblocked = () => reject(new Error('Close the other Factorio Planner tabs to update the stored uploads.'))
+    req.onerror = () => {
+      if (settled) return
+      settled = true
+      reject(req.error ?? new Error('Could not open the stored uploads'))
+    }
+    req.onblocked = () => {
+      if (settled) return
+      settled = true
+      reject(new UploadsBlockedError())
+    }
   })
 }
 
