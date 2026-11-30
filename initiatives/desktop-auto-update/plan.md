@@ -62,11 +62,12 @@ What it does not fix: the first install, and the Windows and Linux warnings on f
 
 - Add `tauri-plugin-updater` (desktop targets only) and, for the restart, `app.restart()` from Tauri itself, so no `tauri-plugin-process` is needed. Add `plugins.updater` to `tauri.conf.json`: `pubkey`, `endpoints` (one), and on Windows `installMode: "passive"` (the default).
 - Two commands, declared in `build.rs`'s app manifest like `save_plan_file`:
-  - `check_for_update() -> Option<UpdateInfo>` where `UpdateInfo` is `{ version, notes, date }`. It asks the updater, and keeps the found `Update` in managed state (`Mutex<Option<Update>>`). Any error (offline, 404, bad manifest) comes back as `Ok(None)` plus a line on stderr: a failed check is never an error the player sees. A manual check is the exception and needs to tell "up to date" from "could not check", so the command returns `Checked::{UpToDate, Available(info), Failed(text)}` and the page decides how loud to be.
-  - `install_update(on_progress: Channel<Progress>) -> Result<(), String>` downloads and installs the stored update, streaming `{ downloaded, total }`, then restarts the app. It takes no URL and no version from the page: it installs only what `check_for_update` found. On Windows the installer ends the process itself; that is expected.
+  - `check_for_update() -> Checked` where `Checked` is `UpToDate`, `Available { version, notes, date }` or `Failed { message, detail }` (on the wire an object tagged by `kind`: `upToDate`, `available`, `failed`). It asks the updater, and keeps the found `Update` in managed state. Any error (offline, 404, bad manifest) is a `Failed` value plus a line on stderr, never an error the player sees on its own: the automatic check ignores it, and a manual check, which must tell "up to date" from "could not check", shows its message.
+  - `install_update(on_progress: Channel<Progress>) -> Result<(), Failure>` downloads and installs the stored update, streaming `{ downloaded, total }`, then restarts the app. A `Failure` is `{ message, detail }`: a sentence for the player and the technical cause for a details line. It takes no URL and no version from the page: it installs only what `check_for_update` found, and one install runs at a time. On Windows the installer ends the process itself; that is expected.
 - The capability file gains `allow-check-for-update` and `allow-install-update` and nothing from `updater:*`, so the page cannot call the plugin's own commands, change an endpoint or install anything but what the app found. The CSP stays as is: the app loads no remote content, the Rust side does the network.
-- **Debug-only endpoint override.** In debug builds `FACTORIO_PLANNER_UPDATE_URL` replaces the endpoint (the plugin's `updater_builder()` allows it, and only Rust code can use it), so the update path can be exercised against a local server without cutting a release. Release builds have no override.
-- Install location. On macOS the plugin already copes with a folder the player cannot write to (a root-owned `/Applications`): it falls back to a native administrator-password dialog, keeps a backup and restores the old app if that fails. What it cannot do is replace an app that sits on a read-only volume, which is what a player gets by running the app straight from the mounted `.dmg`; the spike saw `ReadOnlyFilesystem`, raised after the download and before anything was replaced. So the command maps that error, and a bundle path under `/Volumes/` or `AppTranslocation`, to a sentence that names the fix ("Move Factorio Planner to the Applications folder, then reopen it"), and every other error to a plain "The update could not be installed" with the cause as detail. Linux: an AppImage in a read-only place fails the same way and gets the same treatment.
+- **Debug-only endpoint override.** In debug builds `FACTORIO_PLANNER_UPDATE_URL` replaces the endpoint (the plugin's `updater_builder()` allows it, and only Rust code can use it), so the update path can be exercised against a local server without cutting a release. Release builds have no override. A debug build without the variable never asks the real endpoint and answers "up to date": its version (`0.0.0`) is not a release's, and an offered update would replace a development binary.
+- **Signed version.** `plugins.updater.requireSignedVersion` is on. The manifest is not itself signed, so without it a manifest could pair a newer version number with an older, validly signed bundle and force a downgrade. With it the updater requires the version in the bundle's signature (the pipeline's signatures carry it, as `v0.21.1` showed) to equal the announced one.
+- Install location. On macOS the plugin already copes with a folder the player cannot write to (a root-owned `/Applications`): it falls back to a native administrator-password dialog, keeps a backup and restores the old app if that fails. What it cannot do is replace an app that sits on a read-only volume, which is what a player gets by running the app straight from the mounted `.dmg`; the spike saw `ReadOnlyFilesystem`, raised after the download and before anything was replaced. So the command maps that error, and a bundle path under `/Volumes/` or `AppTranslocation`, to a sentence that names the fix ("Move Factorio Planner to the Applications folder, then reopen it"), and a network error to "The update could not be downloaded", and every other error to a plain "The update could not be installed", each with the cause as detail. Linux: an AppImage in a read-only place fails the same way and gets the same treatment.
 
 ### The planner (`src/`)
 
@@ -121,7 +122,7 @@ Not tested, and to check in Phase 3 or on the named machine:
 
 ### Phase 1 — pipeline
 
-In review. Before the first release that carries it, the maintainer does the one-time setup:
+Done (2026-11-29). The one-time setup, as the maintainer did it:
 
 1. `npx tauri signer generate -w ~/.tauri/factorio-planner.key`, with a password. Back the private key and the password up in the password manager first.
 2. Replace the placeholder `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` with the content of the `.pub` file (a public key, safe to commit). Until then a release build fails on the placeholder, on purpose.
@@ -131,9 +132,15 @@ Scope:
 
 Key pair and secrets, `createUpdaterArtifacts`, the macOS `app` bundle, signature upload, `scripts/build-update-manifest.mjs` with its test, the `manifest` job. Nothing in the app uses the manifest yet, so it ships safely: release `N` carries `latest.json`. Update [spec/tech-stack.md](../../spec/tech-stack.md) (Installers) and the header comment of `release-viewer.yml`.
 
+Result: `v0.21.1` (a release with no player-facing change, cut to run the pipeline) built and signed all three platforms, the `manifest` job uploaded `latest.json` last, and `releases/latest/download/latest.json` answers 200 with the three platform entries. Each entry's URL names the `v0.21.1` tag and answers 200 with the size of the uploaded asset, and each signature carries the key ID of the public key in `tauri.conf.json` and the release's version in its trusted comment. Not yet shown: that an installed app accepts those signatures, which is Phase 3 (no `minisign` was at hand for checking one by hand).
+
 ### Phase 2 — the app and the planner
 
-The updater plugin and the two commands (with Rust unit tests for the bundle-location check and the `Checked` mapping), the capability, `src/desktop/updates.ts`, the menu entry and dialog, the setting. Playwright specs run the planner with a stub of the app (`window.__FACTORIO_PLANNER_DESKTOP__` plus a fake `invoke`) and cover: no check in a browser, check on launch, the dot and the dialog, install progress, failure wording, the setting turning the check off. The native half is covered by the debug endpoint override and a manual run, since no test drives the window. Update [spec/ui.md](../../spec/ui.md), [spec/tech-stack.md](../../spec/tech-stack.md), README "Desktop app" and the capability description.
+Two pull requests, the second stacked on the first.
+
+**2a — the app (`src-tauri/`). Done.** The updater plugin, the two commands in `src-tauri/src/update.rs`, their permissions in the app manifest and the capability, `requireSignedVersion`, the debug endpoint override, and the Rust unit tests. Nothing calls the commands yet. A manual run against a local server is for 2b, once the page can drive it.
+
+**2b — the planner (`src/`).** `src/desktop/updates.ts`, the menu entry and dialog, the setting. Playwright specs run the planner with a stub of the app (`window.__FACTORIO_PLANNER_DESKTOP__` plus a fake `invoke`) and cover: no check in a browser, check on launch, the dot and the dialog, install progress, failure wording, the setting turning the check off. The native half is covered by the debug endpoint override and a manual run (an app built at a lower version, a small server with a `latest.json` and a bundle, as in [Phase 0](#phase-0--spike-on-a-real-mac)), since no test drives the window. Update [spec/ui.md](../../spec/ui.md), [spec/tech-stack.md](../../spec/tech-stack.md) (its line saying the planner calls one Tauri command) and README "Desktop app".
 
 ### Phase 3 — first updatable release
 
@@ -141,7 +148,7 @@ Release `N+1` is the first that contains the updater, and it is the first releas
 
 ## Open questions
 
-- **Key custody.** Environment-scoped secret, or an offline key with signing done by hand per release? The first is automatic and the second is safer; this design assumes the first and a protected `release` environment. The maintainer decides.
+- **Key custody.** Settled: an environment-scoped secret (`release`), signing in the `desktop` job. An offline key with signing by hand per release would be safer and was not worth the manual step.
 - **Windows elevation and Linux.** Unverified. Need a Windows machine and a Linux one; they can ship after macOS, which the spike cleared.
 - **Updates on a pre-release channel** (so the author can test a build on their own machine before a release). Not designed: no pre-release has installers today.
 

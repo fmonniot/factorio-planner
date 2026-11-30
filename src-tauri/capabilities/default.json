@@ -1,7 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the planner window may ask of the host: only to save an export through the native Save as dialog. The planner is a static site and calls no other Tauri command, so any other IPC call from the page is refused.",
+  "description": "What the planner window may ask of the host: to save an export through the native Save as dialog, to look for an update and to install the one it found. Nothing from the updater plugin itself is granted, so the page cannot change where updates come from. The planner is a static site and calls no other Tauri command, so any other IPC call from the page is refused.",
   "windows": ["main"],
-  "permissions": ["allow-save-plan-file"]
+  "permissions": [
+    "allow-save-plan-file",
+    "allow-check-for-update",
+    "allow-install-update"
+  ]
 }
