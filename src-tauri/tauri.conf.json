@@ -41,7 +41,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE-WITH-THE-PUBLIC-KEY-OF-tauri-signer-generate",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwNUI5MzM4MTVDRURGMzAKUldRdzM4NFZPSk5iZ0E5QVhRVkpXbUkybnZvNXlTRS92ektTN3NITTZkYTZ4QjYydHJpc2xzSUoK",
       "endpoints": ["https://github.com/fmonniot/factorio-planner/releases/latest/download/latest.json"]
     }
   }
