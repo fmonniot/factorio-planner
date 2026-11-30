@@ -13,7 +13,10 @@ import { MenuButton, ITEM_CLASS } from './MenuButton'
 import { usePlanSection } from './PlanMenu'
 import { DefaultMachinesMenuItem } from './DefaultMachinesMenu'
 import { useViewerTriggerName } from '../viewer/viewer'
+import { desktopHost } from '../viewer/desktop'
 import { ViewerMenuItem, ViewerStatusDot, ViewerTroubleshootDialog } from './ViewerMenu'
+import { UpdateDialog, UpdatesMenuItem, UpdatesStatusDot } from './UpdatesMenu'
+import { startUpdateCheck, useUpdatesTriggerName } from '../desktop/updates'
 import { LayersIcon, ChevronDownIcon, DownloadIcon, UploadIcon } from './icons'
 
 // ---------------------------------------------------------------------------
@@ -59,7 +62,9 @@ export function WorkspaceMenu() {
   const view = useAppView()
   const { startImport, dialog } = usePlanImport()
   const [troubleshooting, setTroubleshooting] = useState(false)
+  const [updatesOpen, setUpdatesOpen] = useState(false)
   const viewerName = useViewerTriggerName()
+  const updateName = useUpdatesTriggerName()
   const plans = usePlanSection()
   const defaultMachinesSignal = useUiStore(s => s.defaultMachinesRequest?.seq)
   const planEntry = usePlansStore(selectActivePlanEntry)
@@ -74,7 +79,7 @@ export function WorkspaceMenu() {
   else if (opening?.type === 'missing-upload') { subLine = { text: 'File needed', tone: 'error' }; statusSuffix = ', game data file needed' }
   else if (opening?.type === 'unknown-data-set') { subLine = { text: 'Choose its game', tone: 'error' }; statusSuffix = ', choose its game' }
   else if (inEditor && planEntry?.dataSet) subLine = { text: dataSetName(planEntry.dataSet), tone: 'info' }
-  const ariaLabel = (plans.active ? `Plan: ${plans.active.name}` : 'All plans') + statusSuffix + (viewerName ? `. ${viewerName}` : '')
+  const ariaLabel = (plans.active ? `Plan: ${plans.active.name}` : 'All plans') + statusSuffix + (viewerName ? `. ${viewerName}` : '') + (updateName ? `. ${updateName}` : '')
 
   return (
     <>
@@ -97,6 +102,7 @@ export function WorkspaceMenu() {
               )}
             </span>
             <ViewerStatusDot />
+            <UpdatesStatusDot />
           </>
         }
         ariaLabel={ariaLabel}
@@ -113,6 +119,7 @@ export function WorkspaceMenu() {
             {plans.renderItems(close)}
             {plans.hasPlans && <div role="separator" className="my-1 border-t border-gray-700" />}
             <ViewerMenuItem onTroubleshoot={() => { setTroubleshooting(true); close(true) }} />
+            {desktopHost && <UpdatesMenuItem onOpen={() => { startUpdateCheck(); setUpdatesOpen(true); close(true) }} />}
             <div role="separator" className="my-1 border-t border-gray-700" />
             {inEditor && <EditorMenuItems />}
             <button
@@ -143,6 +150,7 @@ export function WorkspaceMenu() {
       </MenuButton>
       {plans.dialogs}
       {dialog}
+      {updatesOpen && <UpdateDialog onClose={() => setUpdatesOpen(false)} />}
       {troubleshooting && <ViewerTroubleshootDialog onClose={() => setTroubleshooting(false)} />}
     </>
   )

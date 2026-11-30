@@ -32,6 +32,9 @@ export interface UiStoreState {
   /** Whether "Connect to the bridge" is on, remembered so the next page load reconnects. Follows the connection (see `wireViewer`). */
   viewerEnabled: boolean
   setViewerEnabled: (value: boolean) => void
+  /** Desktop app only: ask github.com for the newest version when the app starts and once a day. On by default. Persisted. */
+  checkForUpdates: boolean
+  setCheckForUpdates: (value: boolean) => void
   /** The summary strip shows one line per pane (true, the default) or the three full panes. Persisted; it spans block switches. */
   summaryCollapsed: boolean
   setSummaryCollapsed: (value: boolean) => void
@@ -137,6 +140,8 @@ export const useUiStore = create<UiStoreState>()((set) => ({
   setViewerAutoSend: (value) => set({ viewerAutoSend: value }),
   viewerEnabled: false,
   setViewerEnabled: (value) => set({ viewerEnabled: value }),
+  checkForUpdates: true,
+  setCheckForUpdates: (value) => set({ checkForUpdates: value }),
   summaryCollapsed: true,
   setSummaryCollapsed: (value) => set({ summaryCollapsed: value }),
   blockGraphView: 'graph',
@@ -191,12 +196,13 @@ interface PersistedUiState {
   summaryCollapsed: boolean
   blockGraphView: BlockGraphView
   blockMatrixOrder: BlockMatrixOrder
+  checkForUpdates: boolean
 }
 
 export function saveUiState(): void {
   try {
-    const { rateUnit, bridgeUrl, viewerAutoSend, viewerEnabled, summaryCollapsed, blockGraphView, blockMatrixOrder } = useUiStore.getState()
-    const persisted: PersistedUiState = { rateUnit, bridgeUrl, viewerAutoSend, viewerEnabled, summaryCollapsed, blockGraphView, blockMatrixOrder }
+    const { rateUnit, bridgeUrl, viewerAutoSend, viewerEnabled, summaryCollapsed, blockGraphView, blockMatrixOrder, checkForUpdates } = useUiStore.getState()
+    const persisted: PersistedUiState = { rateUnit, bridgeUrl, viewerAutoSend, viewerEnabled, summaryCollapsed, blockGraphView, blockMatrixOrder, checkForUpdates }
     localStorage.setItem(UI_STATE_STORAGE_KEY, JSON.stringify(persisted))
   } catch {
     // Storage quota exceeded or unavailable — ignore.
@@ -229,6 +235,9 @@ export function loadPersistedUiState(): void {
     if (parsed.blockMatrixOrder === 'dependency' || parsed.blockMatrixOrder === 'plan') {
       useUiStore.setState({ blockMatrixOrder: parsed.blockMatrixOrder })
     }
+    if (typeof parsed.checkForUpdates === 'boolean') {
+      useUiStore.setState({ checkForUpdates: parsed.checkForUpdates })
+    }
   } catch {
     // Malformed or unavailable — start with defaults.
   }
@@ -240,7 +249,8 @@ export function initUiStatePersistence(): () => void {
       state.rateUnit !== prevState.rateUnit ||
       state.bridgeUrl !== prevState.bridgeUrl || state.viewerAutoSend !== prevState.viewerAutoSend || state.viewerEnabled !== prevState.viewerEnabled ||
       state.summaryCollapsed !== prevState.summaryCollapsed ||
-      state.blockGraphView !== prevState.blockGraphView || state.blockMatrixOrder !== prevState.blockMatrixOrder
+      state.blockGraphView !== prevState.blockGraphView || state.blockMatrixOrder !== prevState.blockMatrixOrder ||
+      state.checkForUpdates !== prevState.checkForUpdates
     ) {
       saveUiState()
     }

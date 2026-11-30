@@ -6,6 +6,7 @@ import { initAppStatePersistence, openStartPlan } from './store/persistence'
 import { loadPersistedUiState, initUiStatePersistence } from './store/uiStore'
 import { wireSolver } from './store/solverStore'
 import { wireViewer } from './viewer/viewer'
+import { wireUpdates } from './desktop/updates'
 
 // Restore previous session. Opening a plan loads its game data set first (see
 // persistence.ts), so the first paint shows the plan's loading screen.
@@ -15,6 +16,7 @@ void openStartPlan()
 const cleanupUi = initUiStatePersistence()
 const cleanupSolver = wireSolver()
 const cleanupViewer = wireViewer()
+const cleanupUpdates = wireUpdates()
 
 // Dispose wiring on Vite HMR module replacement (dev-only).
 if (import.meta.hot) {
@@ -23,6 +25,7 @@ if (import.meta.hot) {
     cleanupUi()
     cleanupSolver()
     cleanupViewer()
+    cleanupUpdates()
   })
 }
 
