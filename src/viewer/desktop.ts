@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 // ---------------------------------------------------------------------------
 // Whether the planner runs inside the desktop app (src-tauri/), which hosts the in-game viewer's bridge itself.
-// The app's Rust side writes a plain global before the page loads; there is no IPC and no Tauri API here.
+// The app's Rust side writes a plain global before the page loads; the only IPC is the planner's save dialog (src/components/planFiles.ts).
 // ---------------------------------------------------------------------------
 
 export const DESKTOP_HOST_KEY = '__FACTORIO_PLANNER_DESKTOP__'

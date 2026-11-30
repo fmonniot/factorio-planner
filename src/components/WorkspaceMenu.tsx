@@ -6,7 +6,7 @@ import { useBlockStore, selectAppState } from '../store/blockStore'
 import { usePlansStore, selectActivePlanEntry } from '../store/plansStore'
 import { exportFileName, exportPlanJson, makeDataSetStamp } from '../store/persistence'
 import { dataSetName } from '../store/dataSets'
-import { downloadPlanFile } from './planFiles'
+import { savePlanFile, type SaveResult } from './planFiles'
 import { usePlanImport } from './usePlanImport'
 import { useAppView } from './factory/useAppView'
 import { MenuButton, ITEM_CLASS } from './MenuButton'
@@ -20,12 +20,16 @@ import { LayersIcon, ChevronDownIcon, DownloadIcon, UploadIcon } from './icons'
 // Plan export
 // ---------------------------------------------------------------------------
 
-function exportPlan() {
-  const appState = selectAppState(useBlockStore.getState())
-  const status = useGameDataStore.getState().status
-  if (status.type !== 'loaded') return // The item is disabled outside the editor.
-  const json = exportPlanJson(appState, makeDataSetStamp(status.sourceId, dataSetName(status.sourceId), status.gameData.factorioVersion))
-  downloadPlanFile(json, exportFileName(selectActivePlanEntry(usePlansStore.getState())?.name ?? '', new Date()))
+async function exportPlan(): Promise<SaveResult> {
+  try {
+    const appState = selectAppState(useBlockStore.getState())
+    const status = useGameDataStore.getState().status
+    if (status.type !== 'loaded') return { type: 'ok' } // The item is disabled outside the editor.
+    const json = exportPlanJson(appState, makeDataSetStamp(status.sourceId, dataSetName(status.sourceId), status.gameData.factorioVersion))
+    return await savePlanFile(json, exportFileName(selectActivePlanEntry(usePlansStore.getState())?.name ?? '', new Date()))
+  } catch (e) {
+    return { type: 'error', message: e instanceof Error ? e.message : 'The plan could not be exported.' }
+  }
 }
 
 /** The editor-only part of the menu: it needs game data, and the editor view guarantees it. */
@@ -118,7 +122,7 @@ export function WorkspaceMenu() {
               tabIndex={-1}
               disabled={!inEditor}
               className={`${ITEM_CLASS} disabled:pointer-events-none`}
-              onClick={() => { exportPlan(); close(true) }}
+              onClick={() => { void exportPlan().then(r => { if (r.type === 'error') plans.showError(r.message) }); close(true) }}
             >
               <DownloadIcon />Export plan
             </button>

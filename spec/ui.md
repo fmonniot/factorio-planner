@@ -184,8 +184,8 @@ Each row (`data-testid="plan-row"`) shows an **Open** button carrying the plan's
 set's mod version beside it once known), the last edit (`plan-row-edited`, "Edited 5 min ago", the date
 after a week; `formatLastEdited`) and four icon buttons, **Rename**, **Duplicate**, **Export** and
 **Delete** (accessible names `Rename <name>` and so on). Rename and Delete use the dialogs of the Plans
-section. Duplicate copies the stored plan right after it and stays in the library. Export downloads the
-stored plan; its stamp carries the Factorio version when the plan's data set is loaded or the bundled
+section. Duplicate copies the stored plan right after it and stays in the library. Export saves the
+stored plan (a download, or the desktop app's Save as dialog); its stamp carries the Factorio version when the plan's data set is loaded or the bundled
 set's `info.json` tells it. A refused action opens the "Plan action failed" dialog.
 
 Entering the library never writes `lastPlanId`, so a reload reopens the last plan. The autosave and the
@@ -667,11 +667,11 @@ data set state: opening a plan loads its data set, and nothing is loaded when th
 
 ### Export and import plan
 
-The **Export plan** item (`exportPlan` in `WorkspaceMenu.tsx`) downloads the active plan's `AppState`
+The **Export plan** item (`exportPlan` in `WorkspaceMenu.tsx`) saves the active plan's `AppState`
 (`{ blocks, activeBlockId, horizonTechnologyIds, defaultMachineOverrides, dataSet }`) as `factorio-plan-<slug>-YYYY-MM-DD.json`
 (`exportFileName`). The slug is the plan name lower-cased, with each run of characters other than
 `a-z0-9` replaced by `-`, outer dashes trimmed and cut to 40 characters; with an empty slug the file is
-`factorio-plan-YYYY-MM-DD.json`. A saved file is the shape the app keeps in `localStorage` plus `dataSet`,
+`factorio-plan-YYYY-MM-DD.json`. In a browser the file is downloaded; in the desktop app (`readDesktopHost()` finds the app's global) the app's `save_plan_file` command shows the native Save as dialog, cancelling it does nothing, and a failed write opens the "Plan action failed" dialog with the cause (the library's row export does the same). A saved file is the shape the app keeps in `localStorage` plus `dataSet`,
 which import drops.
 
 `dataSet` (`PlanDataSetStamp`) records the data set the plan was exported from: `id` is the loaded source

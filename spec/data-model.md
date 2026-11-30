@@ -634,7 +634,7 @@ switch). Autosave is suspended while game data is loading and while a plan opens
 set switch cannot recreate keys it just removed.
 
 A plan is restored through `parseAppState` (`src/data/loader.ts`, which throws `AppStateLoadError` on
-invalid data), and downloaded as JSON by the menu's "Export plan" item. The "Import plan…" item reads the
+invalid data), and saved as JSON (a download, or the desktop app's Save as dialog) by the menu's "Export plan" item. The "Import plan…" item reads the
 same shape through `checkPlanImport(json)` (`src/store/persistence.ts`; it needs no game data): `parseAppState` plus a non-empty
 `blocks` check, a uniqueness check (block ids; sub-plan and node ids within a block) and an
 `activeBlockId` fallback to the first block; the localStorage load path applies none of these. A checked
