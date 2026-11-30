@@ -42,6 +42,8 @@ To see what the solver does with an exported plan (rows, left-over items, import
 
 `node scripts/time-sources-model.mjs <plan.json>` times the Sources model's inputs on a plan at block and at area scope (counts and milliseconds only; `--synthetic-areas N` splits a block that has no areas).
 
+`node scripts/try-update.mjs build | install | serve` is the manual run of the desktop app's self-update against a local server (macOS; see [spec/tech-stack.md](spec/tech-stack.md#desktop-wrapper-tauri), Self-update): `build` makes two throwaway debug builds (0.0.1 and 0.0.2) with a key made for the run, `serve` serves 0.0.2 and prints the command that runs 0.0.1 against it (`--tamper` serves a damaged bundle).
+
 The in-game viewer's bridge is a separate Rust workspace in `bridge/` (CI: `.github/workflows/bridge.yml`):
 
 ```sh

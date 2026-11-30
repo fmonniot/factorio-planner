@@ -147,7 +147,7 @@ As built, against the design above:
 - **The menu has one "Updates" entry with a flyout,** like the in-game viewer's, holding the switch, its explanation and the one button (**Check for updates…**, or **Update to 0.22.0…** while an update waits). Putting the switch only in the dialog would have meant a request to github.com before a player could turn the request off.
 - **The dialog shows the release notes in full and has no link to them.** The page may open no link outside the app, and a link needs the opener plugin and a permission scoped to the release URLs, which widens what the page may ask of the host. The notes are short, so a scrolling box does the job. A link can be added later with the permission.
 - The automatic check is silent whatever it finds, except an update; only the player's own check shows "up to date" or a failure.
-- **Still to do before this phase is closed:** the manual run on a real Mac that the native half needs (an app built at a lower version in debug with `FACTORIO_PLANNER_UPDATE_URL` on a local server with a `latest.json` and a bundle signed with a throwaway key), from the menu, through the dialog, to the restart. No test drives the real window.
+- **Still to do before this phase is closed:** the manual run on a real Mac that the native half needs, from the menu through the dialog to the restart. `node scripts/try-update.mjs build` then `serve` set it up (two throwaway debug builds, 0.0.1 and 0.0.2, signed with a key made for the run, and a local server for 0.0.2; `serve --tamper` serves a damaged bundle). The script's build and server were checked; the click-through itself has not been done. No test drives the real window.
 
 ### Phase 3 — first updatable release
 
