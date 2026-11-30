@@ -141,10 +141,16 @@ test.describe('collapsed summary', () => {
   test('a line chip names its goal', async ({ page }) => {
     await open(page, SUMMARY)
     const chip = page.getByTestId('summary-line-chip').first()
-    await chip.hover()
-    await expect(tooltip(page)).toBeVisible({ timeout: 250 })
-    await expect(tooltip(page)).toHaveText(/^.+ — .+/)
-    await expect(tooltip(page)).toHaveText((await chip.getAttribute('aria-label'))!)
+    // The chip's title changes when the solve lands ("goal 30.0/m" before, the solved goal after), and an open tooltip keeps the title it
+    // opened with: hover again until the tooltip and the label agree, instead of reading the label once.
+    await expect(async () => {
+      await page.mouse.move(2, 2)
+      await expect(tooltip(page)).toHaveCount(0)
+      await chip.hover()
+      await expect(tooltip(page)).toBeVisible({ timeout: 250 })
+      await expect(tooltip(page)).toHaveText(/^.+ — .+/)
+      await expect(tooltip(page)).toHaveText((await chip.getAttribute('aria-label'))!, { timeout: 500 })
+    }).toPass({ timeout: 10000 })
   })
 })
 
