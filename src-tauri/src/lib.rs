@@ -1,3 +1,5 @@
+mod update;
+
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
@@ -143,11 +145,18 @@ async fn save_plan_file(
 /// in-game viewer's bridge on its default ports for as long as the app is open.
 ///
 /// The window is created here rather than from the configuration so that it can carry the bridge's state before the page
-/// loads. The planner's Export plan calls the one app command, `save_plan_file`, which shows the native "Save as" dialog.
+/// loads. The planner's Export plan calls `save_plan_file`, which shows the native "Save as" dialog, and its update menu calls
+/// `check_for_update` and `install_update` (see the `update` module).
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![save_plan_file])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Updates::default())
+        .invoke_handler(tauri::generate_handler![
+            save_plan_file,
+            update::check_for_update,
+            update::install_update
+        ])
         .setup(|app| {
             let bridge = start_bridge(&Config::default());
             if let Bridge::Failed(error) = &bridge {
