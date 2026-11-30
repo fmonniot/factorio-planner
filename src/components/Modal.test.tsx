@@ -81,6 +81,16 @@ describe('Modal dialog semantics', () => {
     opener.remove()
   })
 
+  it('gives the focus back to the opener even when a field took it on open', () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const { unmount } = render(<Modal label="L" onClose={() => {}}><input aria-label="f" autoFocus /></Modal>)
+    unmount()
+    expect(document.activeElement).toBe(opener)
+    opener.remove()
+  })
+
   it('leaves the focus on a field that took it itself', () => {
     render(<Modal label="L" onClose={() => {}}><input aria-label="f" autoFocus /></Modal>)
     expect(document.activeElement).toBe(screen.getByLabelText('f'))

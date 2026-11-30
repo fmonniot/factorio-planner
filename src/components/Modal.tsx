@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useOverlayOpen } from './factory/sidePanel/useDismiss'
 
@@ -18,7 +18,8 @@ const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([ty
 
 export function Modal({ onClose, children, label, role = 'dialog', className = '', undoable = false }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
-  const openerRef = useRef<Element | null>(null)
+  // Read during the first render, before a child's autoFocus has run: the control the user opened the modal from.
+  const [opener] = useState(() => document.activeElement)
   // An open modal owns Escape: the side panel drawer underneath must not also close on it.
   useOverlayOpen(true, undoable)
 
@@ -36,22 +37,19 @@ export function Modal({ onClose, children, label, role = 'dialog', className = '
   // Focus moves into the modal on open (unless a child already took it, like an autofocused field) and goes back to where it was on close when nothing else took it.
   useEffect(() => {
     const panel = panelRef.current
-    // Kept in a ref: StrictMode runs this effect twice, and the second run would otherwise take the panel itself for the opener.
-    openerRef.current ??= document.activeElement
-    const opener = openerRef.current
     if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true })
     return () => {
       // Only when the focus was lost with the panel: a caller that already put it somewhere (back on its button) keeps its choice.
       const lost = !document.activeElement || document.activeElement === document.body
       if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
     }
-  }, [])
+  }, [opener])
 
   // Tab wraps around the modal's own controls instead of reaching the page behind it.
   function handleKeyDown(e: React.KeyboardEvent) {
     const panel = panelRef.current
     if (e.key !== 'Tab' || e.defaultPrevented || !panel || !(e.target instanceof Node) || !panel.contains(e.target)) return
-    const tabbable = Array.from(panel.querySelectorAll<HTMLElement>(TABBABLE))
+    const tabbable = Array.from(panel.querySelectorAll<HTMLElement>(TABBABLE)).filter(el => !el.closest('[inert]') && (typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true })))
     const first = tabbable[0]
     const last = tabbable[tabbable.length - 1]
     if (!first || !last) {

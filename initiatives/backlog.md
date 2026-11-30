@@ -13,6 +13,7 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 
 ## Bugs
 
+- [ ] **Modal focus gaps.** `Modal` gives the focus back only to a control that is still in the page, so a modal opened from a menu item (the update, viewer and plan dialogs) drops it on the page when closed; it should land on the menu's trigger. Tab also wraps only inside the panel's own DOM, so a popup the modal portals out (a picker, a dropdown) lets Tab reach the page behind, and the item and recipe pickers' own frame has no dialog role, `aria-modal` or focus handling at all.
 
 
 ## Integrations
