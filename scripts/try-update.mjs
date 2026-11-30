@@ -12,7 +12,7 @@
 // only a debug build reads FACTORIO_PLANNER_UPDATE_URL (src-tauri/src/update.rs). What it proves and what it does not is in
 // the Self-update paragraph of spec/tech-stack.md.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir, platform, arch } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -45,7 +45,10 @@ const { positionals, values } = parseArgs({
   },
 })
 const [command] = positionals
-const work = resolve(values.dir)
+// The real path: on macOS the app refuses to update (or restart) when any folder above it is a symlink, and the system's temp
+// directory is one (/var is /private/var), so the apps must be installed and started by their real path.
+mkdirSync(resolve(values.dir), { recursive: true })
+const work = realpathSync(resolve(values.dir))
 const repo = resolve(import.meta.dirname, '..')
 const paths = {
   key: join(work, 'key', 'throwaway.key'),
