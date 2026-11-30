@@ -33,6 +33,8 @@ export type UpdateState =
   | { phase: 'checking' }
   | { phase: 'available'; info: UpdateInfo }
   | { phase: 'installing'; info: UpdateInfo; progress: Progress }
+  /** The install returned and the app did not restart (it always does, so this is a safeguard): the new version runs after the next start. */
+  | { phase: 'installed' }
   /** The answer to a check the player asked for. */
   | { phase: 'upToDate' }
   /** A check the player asked for, or an install, that did not work. `info` is the update an install failed on. */
@@ -94,6 +96,16 @@ export function createUpdater(bridge: AppBridge): Updater {
     listeners.forEach(listener => listener())
   }
   const busy = () => state.phase === 'checking' || state.phase === 'installing'
+  // One request at a time: a check that starts while another is on its way shares that one's answer, so the two cannot disagree.
+  let inFlight: Promise<Checked> | null = null
+  const ask = (): Promise<Checked> => {
+    inFlight ??= bridge.check()
+      .catch((error): Checked => ({ kind: 'failed', ...failureOf(error, CHECK_FAILED) }))
+      .finally(() => { inFlight = null })
+    return inFlight
+  }
+  // Counts the checks the player asked for, so that one whose dialog was closed can tell.
+  let manualChecks = 0
 
   return {
     getState: () => state,
@@ -103,18 +115,18 @@ export function createUpdater(bridge: AppBridge): Updater {
     },
     async check(manual) {
       if (busy()) return
+      const mine = manual ? ++manualChecks : manualChecks
       if (manual) set({ phase: 'checking' })
-      let answer: Checked
-      try {
-        answer = await bridge.check()
-      } catch (error) {
-        answer = { kind: 'failed', ...failureOf(error, CHECK_FAILED) }
-      }
+      const answer = await ask()
       // An install may have started while the answer was on its way: it owns the state.
       if (state.phase === 'installing') return
-      if (answer.kind === 'available') set({ phase: 'available', info: { version: answer.version, notes: answer.notes, date: answer.date } })
-      else if (!manual) return
-      else if (answer.kind === 'upToDate') set({ phase: 'upToDate' })
+      if (answer.kind === 'available') {
+        // An automatic check does not replace an answer the player is looking at (a failure, "up to date").
+        const quiet = state.phase === 'idle' || state.phase === 'available' || state.phase === 'checking'
+        if (manual || quiet) set({ phase: 'available', info: { version: answer.version, notes: answer.notes, date: answer.date } })
+      } else if (!manual || mine !== manualChecks) {
+        // Silent, or asked for by a dialog that was closed since: nobody is waiting for it.
+      } else if (answer.kind === 'upToDate') set({ phase: 'upToDate' })
       else set({ phase: 'failed', during: 'check', failure: { message: answer.message, detail: answer.detail }, info: null })
     },
     async install() {
@@ -123,12 +135,16 @@ export function createUpdater(bridge: AppBridge): Updater {
       set({ phase: 'installing', info, progress: { downloaded: 0, total: null } })
       try {
         await bridge.install(progress => set({ phase: 'installing', info, progress }))
+        set({ phase: 'installed' })
       } catch (error) {
         set({ phase: 'failed', during: 'install', failure: failureOf(error, INSTALL_FAILED), info })
       }
     },
     dismiss() {
-      if (state.phase === 'upToDate' || (state.phase === 'failed' && state.during === 'check')) set({ phase: 'idle' })
+      if (state.phase === 'checking') {
+        manualChecks++
+        set({ phase: 'idle' })
+      } else if (state.phase === 'upToDate' || state.phase === 'installed' || (state.phase === 'failed' && state.during === 'check')) set({ phase: 'idle' })
       else if (state.phase === 'failed') set({ phase: 'available', info: state.info! })
     },
   }
@@ -210,9 +226,15 @@ export function noteLines(notes: string | null): NoteLine[] {
   for (const raw of notes.split(/\r?\n/)) {
     const line = raw.trim()
     if (!line || /^\*{0,2}Full Changelog/i.test(line)) continue
-    const text = (s: string) => s.replace(/\*\*|__|`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim()
+    const text = (s: string) => s
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\*\*|__|`/g, '')
+      .replace(/\*([^*\s][^*]*)\*/g, '$1')
+      .replace(/(^|\W)_([^_\s][^_]*)_(?=\W|$)/g, '$1$2')
+      .trim()
     const heading = /^#{1,6}\s+(.*)$/.exec(line)
-    const item = /^[-*]\s+(.*)$/.exec(line)
+    const item = /^(?:[-*]|\d+[.)])\s+(.*)$/.exec(line)
     if (heading) lines.push({ kind: 'heading', text: text(heading[1]) })
     else if (item) lines.push({ kind: 'item', text: text(item[1]) })
     else lines.push({ kind: 'text', text: text(line) })

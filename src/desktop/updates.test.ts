@@ -130,6 +130,71 @@ describe('the updater', () => {
   })
 })
 
+describe('overlapping checks', () => {
+  it('a check the player asks for while the automatic one is on its way shares its answer', async () => {
+    const { bridge, checks } = fakeBridge()
+    const updater = createUpdater(bridge)
+    const auto = updater.check(false)
+    const manual = updater.check(true)
+    expect(checks).toHaveLength(1)
+    expect(updater.getState()).toEqual({ phase: 'checking' })
+    checks[0].resolve(FOUND)
+    await Promise.all([auto, manual])
+    expect(updater.getState()).toEqual({ phase: 'available', info: INFO })
+  })
+
+  it('an automatic check does not replace an answer the player is looking at', async () => {
+    const { bridge, checks } = fakeBridge()
+    const updater = createUpdater(bridge)
+    const up = updater.check(true)
+    checks[0].resolve({ kind: 'upToDate' })
+    await up
+    const auto = updater.check(false)
+    checks[1].resolve(FOUND)
+    await auto
+    expect(updater.getState()).toEqual({ phase: 'upToDate' })
+    // Once the answer is closed, the next one counts.
+    updater.dismiss()
+    const again = updater.check(false)
+    checks[2].resolve(FOUND)
+    await again
+    expect(updater.getState()).toEqual({ phase: 'available', info: INFO })
+  })
+
+  it('a check whose dialog was closed leaves nothing on screen, unless it found an update', async () => {
+    const { bridge, checks } = fakeBridge()
+    const updater = createUpdater(bridge)
+    const closed = updater.check(true)
+    updater.dismiss()
+    expect(updater.getState()).toEqual({ phase: 'idle' })
+    checks[0].resolve({ kind: 'failed', message: 'Could not check for updates.', detail: null })
+    await closed
+    expect(updater.getState()).toEqual({ phase: 'idle' })
+
+    const found = updater.check(true)
+    updater.dismiss()
+    checks[1].resolve(FOUND)
+    await found
+    expect(updater.getState()).toEqual({ phase: 'available', info: INFO })
+  })
+})
+
+describe('an install that returns', () => {
+  it('says the update is installed when the app did not restart, and can be closed', async () => {
+    const { bridge, checks, installs } = fakeBridge()
+    const updater = createUpdater(bridge)
+    const found = updater.check(false)
+    checks[0].resolve(FOUND)
+    await found
+    const done = updater.install()
+    installs[0].resolve()
+    await done
+    expect(updater.getState()).toEqual({ phase: 'installed' })
+    updater.dismiss()
+    expect(updater.getState()).toEqual({ phase: 'idle' })
+  })
+})
+
 describe('the automatic check', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -190,6 +255,8 @@ describe('the release notes', () => {
       '### Power **generation**',
       'Set an [Electricity](https://x.test) product.',
       '- **Generators:** boilers and `engines`.',
+      '1. Faster *solver*, less _noise_ and snake_case_name.',
+      '![chart](x.png)',
       '',
       '**Full Changelog**: https://github.com/a/b/compare/v1...v2',
     ].join('\r\n'))).toEqual([
@@ -197,6 +264,8 @@ describe('the release notes', () => {
       { kind: 'heading', text: 'Power generation' },
       { kind: 'text', text: 'Set an Electricity product.' },
       { kind: 'item', text: 'Generators: boilers and engines.' },
+      { kind: 'item', text: 'Faster solver, less noise and snake_case_name.' },
+      { kind: 'text', text: 'chart' },
     ])
     expect(noteLines(null)).toEqual([])
   })

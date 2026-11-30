@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useUiStore } from '../store/uiStore'
 import { noteLines, updates, useUpdateState, waitingVersion, type UpdateFailure } from '../desktop/updates'
 import { DownloadIcon, XIcon } from './icons'
@@ -129,6 +129,10 @@ function Notes({ notes }: { notes: string | null }) {
 export function UpdateDialog({ onClose }: { onClose: () => void }) {
   const state = useUpdateState()
   const installing = state.phase === 'installing'
+  // Nothing left to show (a check that was closed, answered): the dialog goes with it, and does not return on a later change.
+  useEffect(() => {
+    if (state.phase === 'idle') onClose()
+  }, [state.phase, onClose])
   const close = () => {
     if (installing) return
     updates.dismiss()
@@ -173,6 +177,11 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
         </>
       )
       actions = null
+      break
+    case 'installed':
+      title = 'Update installed'
+      body = <p className="text-sm text-gray-300">Restart Factorio Planner to use the new version.</p>
+      actions = <button type="button" className={PRIMARY} onClick={close}>Done</button>
       break
     case 'failed':
       title = state.during === 'check' ? 'Could not check for updates' : 'Could not update'

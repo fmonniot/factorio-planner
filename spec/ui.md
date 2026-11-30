@@ -457,7 +457,7 @@ sends is relative to its block, and every block has a "Top level".
 - the switch **Check for updates automatically** (on by default, remembered in the UI state) and its explanation, which says the check asks github.com for the newest version number when the app starts and once a day, and sends nothing else;
 - one button, **Check for updates…**, which reads **Update to 0.22.0…** while an update waits. It closes the menu and opens the update dialog.
 
-The state behind it is `src/desktop/updates.ts`, over the app's two commands (`check_for_update`, `install_update`, see [spec/tech-stack.md](tech-stack.md#desktop-wrapper-tauri)): `idle`, `checking`, `available`, `installing`, `upToDate` and `failed` (of a check, or of an install). The **automatic check** runs once five seconds after launch and then every 24 hours, never in a browser and not at all while the switch is off. It is silent: an answer of "up to date" or a failure shows nothing, and only an update it finds shows (the dot, the version on the row). A check the player asks for through the button shows its answer whatever it is.
+The state behind it is `src/desktop/updates.ts`, over the app's two commands (`check_for_update`, `install_update`, see [spec/tech-stack.md](tech-stack.md#desktop-wrapper-tauri)): `idle`, `checking`, `available`, `installing`, `installed`, `upToDate` and `failed` (of a check, or of an install). Checks do not overlap: one that starts while another is on its way shares its answer. An automatic check never replaces an answer the player is looking at, and a check whose dialog was closed leaves nothing on screen unless it found an update. The **automatic check** runs once five seconds after launch and then every 24 hours, never in a browser and not at all while the switch is off. It is silent: an answer of "up to date" or a failure shows nothing, and only an update it finds shows (the dot, the version on the row). A check the player asks for through the button shows its answer whatever it is.
 
 The **update dialog** (`UpdateDialog`, `role="dialog"` named "App update") has one body per state:
 
@@ -467,6 +467,7 @@ The **update dialog** (`UpdateDialog`, `role="dialog"` named "App update") has o
 | Up to date | No update | "Factorio Planner is up to date." | Done |
 | Update waiting | Version 0.22.0 is ready | The release notes (`update-notes`: the release's Markdown as plain headings, bullets and text, without the changelog link line; scrolls when long), then "Your plans are kept. The app restarts when the update is installed." | Later, **Update and restart** |
 | Installing | Updating to 0.22.0 | A progress bar (`role="progressbar"`, "Downloading… 25%", "Installing…" at 100%, an unsized pulse when the size is unknown) and "Your plans are kept. The app restarts when it is done." | none |
+| Installed | Update installed | "Restart Factorio Planner to use the new version." Only a safeguard: the app restarts itself after an install, so the page does not normally see it. | Done |
 | Check failed | Could not check for updates | The app's sentence (`update-failure`, `role="alert"`) and the technical cause under it | Close, Try again |
 | Install failed | Could not update | The same, with the sentence that fits the cause (an app that cannot replace itself where it is gets the instruction to move it to the Applications folder) | Close, Try again |
 
