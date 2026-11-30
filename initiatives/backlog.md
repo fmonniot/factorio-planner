@@ -21,10 +21,6 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 - [ ] **In-game viewer local end-to-end script.** A script that runs a real game with the real bridge and checks: a full snapshot arrives right after a save load on a fresh socket, a transfer started while the game is paused completes after unpausing, and the timing of `send_udp`. Not for CI (it needs Factorio). Only worth doing if automating the in-game mod becomes necessary; the manual `mod/CHECKLIST.md` covers it today. Source: the local end-to-end script in [Phase 5](archive/in-game-viewer/plan.md#phase-5--end-to-end-and-release).
 - [ ] **In-game viewer: let the OS pick the UDP ports (Factorio 2.1.25).** Factorio 2.1.25 logs the address and port of every bound UDP socket, and accepts `--port 0`, `--bind ADDRESS:0` and `--enable-lua-udp 0` to let the system pick a free port. Investigate whether the bridge can use this instead of fixed ports (`--game-port` and the mod's UDP port): the bridge or the player would read the bound port from the game log, and the bridge's own sockets could bind to port 0 too. Check whether the log line is stable enough to parse, how the mod and the bridge learn the port before the first datagram, and what the [protocol](../spec/in-game-viewer-protocol.md) and the README's setup steps would change. Source: the Factorio 2.1.25 changelog.
 
-## Desktop app
-
-- [ ] **Desktop installers in the release.** `release-viewer.yml` attaches the mod and the bridge to a release; add the Tauri bundles (`.dmg`, `.msi`, `.AppImage`), which need a build per platform and, to avoid the system's unsigned-app warnings, signing certificates. `tauri.conf.json` takes the app's version from `package.json` (`0.0.0` in the tree), so the job must stamp the tag's version there before `tauri build`, as `scripts/package-viewer-mod.sh` does for the mod; otherwise every installer reports the same version and Windows Installer will not treat a newer MSI as an upgrade.
-
 ## Planning features
 
 - [ ] **Mining productivity research.** Extraction rows use the drill's base mining speed. Mining productivity research and a drill's base `effect_receiver` are ignored.

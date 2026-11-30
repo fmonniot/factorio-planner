@@ -1,17 +1,19 @@
 name: Release the in-game viewer
 
-# When a GitHub release is published, attaches the in-game viewer's downloads to it: the mod zip and one
-# archive of the bridge per platform. The version is the release's tag without its leading "v"; the mod's
+# When a GitHub release is published, attaches the in-game viewer's downloads to it: the mod zip, one
+# archive of the bridge per platform and the desktop app's installer per platform (.AppImage, .dmg, .msi).
+# The desktop job needs src-tauri/, so a manual run on an older tag fails there. The version is the release's tag without its leading "v"; the mod's
 # info.json is stamped with it in the zip (scripts/package-viewer-mod.sh), so mod/info.json is not edited per release.
 # The bridge has no C dependency, so the Linux build is static (musl) and the Windows build links the C runtime
-# statically: one file per platform, nothing to install next to it. The binaries are unsigned.
+# statically: one file per platform, nothing to install next to it. The binaries and installers are unsigned (no
+# paid certificate); the macOS app is only ad-hoc signed, which Apple silicon requires to run it at all.
 on:
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to attach the downloads to; it must contain scripts/package-viewer-mod.sh, so only tags cut after the viewer packaging was added
+        description: Existing release tag to attach the downloads to; it must contain scripts/package-viewer-mod.sh and src-tauri/, so only tags cut after the viewer packaging and the desktop app were added
         required: true
 
 permissions:
@@ -82,5 +84,66 @@ jobs:
           # The Intel macOS binary is cross-built on an Arm runner and is not run.
           if [[ "${{ matrix.target }}" != x86_64-apple-darwin ]]; then "$name/$exe" --help > /dev/null; fi
       - run: gh release upload "$TAG" "${{ steps.archive.outputs.file }}" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  desktop:
+    name: desktop (${{ matrix.platform }})
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: linux-x86_64, bundle: appimage, ext: AppImage }
+          - { os: macos-latest, platform: macos-arm64, bundle: dmg, ext: dmg }
+          - { os: windows-latest, platform: windows-x86_64, bundle: msi, ext: msi }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Install the webview libraries Tauri links against
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # tauri.conf.json takes the version from package.json, which is 0.0.0 in the tree; --config overrides it with the
+      # tag's, so the installers carry the release's version (an MSI needs it to see a newer one as an upgrade).
+      - name: Build
+        env:
+          # "-" is an ad-hoc signature: no certificate, but Apple silicon refuses an app without any signature.
+          APPLE_SIGNING_IDENTITY: '-'
+          # linuxdeploy's bundled strip fails on current distributions' binaries (Linux only).
+          NO_STRIP: 'true'
+        run: |
+          # A file, not inline JSON: npx.cmd on Windows can strip the quotes of an inline argument.
+          printf '{"version":"%s"}' "${TAG#v}" > "$RUNNER_TEMP/tauri-version.json"
+          npx tauri build --bundles ${{ matrix.bundle }} --config "$RUNNER_TEMP/tauri-version.json"
+      - name: Rename
+        id: installer
+        run: |
+          version="${TAG#v}"
+          ext=${{ matrix.ext }}
+          # By extension: the appimage folder also holds a "Factorio Planner.AppDir" directory.
+          src=$(find src-tauri/target/release/bundle/${{ matrix.bundle }} -maxdepth 1 -type f -name "*.$ext")
+          if [[ $(echo "$src" | wc -l) -ne 1 || -z "$src" ]]; then echo "expected one .$ext, got: $src" >&2; exit 1; fi
+          name="factorio-planner_${version}_${{ matrix.platform }}.$ext"
+          mv "$src" "$name"
+          echo "file=$name" >> "$GITHUB_OUTPUT"
+      - run: gh release upload "$TAG" "${{ steps.installer.outputs.file }}" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
