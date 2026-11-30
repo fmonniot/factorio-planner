@@ -1,12 +1,16 @@
 name: Release the in-game viewer
 
 # When a GitHub release is published, attaches the in-game viewer's downloads to it: the mod zip, one
-# archive of the bridge per platform and the desktop app's installer per platform (.AppImage, .dmg, .msi).
+# archive of the bridge per platform, the desktop app's installer per platform (.AppImage, .dmg, .msi) and what its
+# updater needs: a signed update bundle per platform (the .AppImage and the .msi themselves, the .app.tar.gz on macOS,
+# each with a .sig) and, once all three exist, the latest.json manifest the app fetches (initiatives/desktop-auto-update/).
 # The desktop job needs src-tauri/, so a manual run on an older tag fails there. The version is the release's tag without its leading "v"; the mod's
 # info.json is stamped with it in the zip (scripts/package-viewer-mod.sh), so mod/info.json is not edited per release.
 # The bridge has no C dependency, so the Linux build is static (musl) and the Windows build links the C runtime
 # statically: one file per platform, nothing to install next to it. The binaries and installers are unsigned (no
-# paid certificate); the macOS app is only ad-hoc signed, which Apple silicon requires to run it at all.
+# paid certificate); the macOS app is only ad-hoc signed, which Apple silicon requires to run it at all. The update
+# bundles carry a different, minisign signature: the updater's own trust chain, made with the key in the `release`
+# environment's secrets (TAURI_SIGNING_PRIVATE_KEY and its password), which only the desktop job can read.
 on:
   release:
     types: [published]
@@ -90,18 +94,32 @@ jobs:
   desktop:
     name: desktop (${{ matrix.platform }})
     if: github.event_name != 'release' || !github.event.release.prerelease
+    # The update signing key is a secret of this environment, so a workflow on a branch cannot read it.
+    environment: release
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, platform: linux-x86_64, bundle: appimage, ext: AppImage }
-          - { os: macos-latest, platform: macos-arm64, bundle: dmg, ext: dmg }
-          - { os: windows-latest, platform: windows-x86_64, bundle: msi, ext: msi }
+          # dir and ext: where Tauri writes the installer under src-tauri/target/release/bundle/, and its extension.
+          # update_dir and update_ext: the same for the update bundle when it is not the installer itself (macOS: the
+          # tarred .app; the dmg is only for the first install).
+          - { os: ubuntu-latest, platform: linux-x86_64, bundles: appimage, dir: appimage, ext: AppImage }
+          - { os: macos-latest, platform: macos-arm64, bundles: 'app,dmg', dir: dmg, ext: dmg, update_dir: macos, update_ext: app.tar.gz }
+          - { os: windows-latest, platform: windows-x86_64, bundles: msi, dir: msi, ext: msi }
     defaults:
       run:
         shell: bash
     steps:
+      # Fail before the long build, with the reason, instead of after it with the signer's own message.
+      - name: Check the update signing key is set
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$SIGNING_KEY" ]]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is empty. Add it, with TAURI_SIGNING_PRIVATE_KEY_PASSWORD, as a secret of the 'release' environment (initiatives/desktop-auto-update/plan.md, Trust and keys)."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
@@ -122,28 +140,72 @@ jobs:
         with:
           workspaces: src-tauri
       # tauri.conf.json takes the version from package.json, which is 0.0.0 in the tree; --config overrides it with the
-      # tag's, so the installers carry the release's version (an MSI needs it to see a newer one as an upgrade).
+      # tag's, so the installers carry the release's version (an MSI needs it to see a newer one as an upgrade). The same
+      # file switches on the update bundles and their signatures: they are only made here, so that `tauri build` on a
+      # checkout does not ask for the signing key.
       - name: Build
         env:
           # "-" is an ad-hoc signature: no certificate, but Apple silicon refuses an app without any signature.
           APPLE_SIGNING_IDENTITY: '-'
           # linuxdeploy's bundled strip fails on current distributions' binaries (Linux only).
           NO_STRIP: 'true'
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           # A file, not inline JSON: npx.cmd on Windows can strip the quotes of an inline argument.
-          printf '{"version":"%s"}' "${TAG#v}" > "$RUNNER_TEMP/tauri-version.json"
-          npx tauri build --bundles ${{ matrix.bundle }} --config "$RUNNER_TEMP/tauri-version.json"
-      - name: Rename
-        id: installer
-        run: |
-          version="${TAG#v}"
-          ext=${{ matrix.ext }}
-          # By extension: the appimage folder also holds a "Factorio Planner.AppDir" directory.
-          src=$(find src-tauri/target/release/bundle/${{ matrix.bundle }} -maxdepth 1 -type f -name "*.$ext")
-          if [[ $(echo "$src" | wc -l) -ne 1 || -z "$src" ]]; then echo "expected one .$ext, got: $src" >&2; exit 1; fi
-          name="factorio-planner_${version}_${{ matrix.platform }}.$ext"
-          mv "$src" "$name"
-          echo "file=$name" >> "$GITHUB_OUTPUT"
-      - run: gh release upload "$TAG" "${{ steps.installer.outputs.file }}" --clobber
+          printf '{"version":"%s","bundle":{"createUpdaterArtifacts":true}}' "${TAG#v}" > "$RUNNER_TEMP/tauri-config.json"
+          npx tauri build --bundles ${{ matrix.bundles }} --config "$RUNNER_TEMP/tauri-config.json"
+      - name: Rename and upload
         env:
           GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.platform }}
+          DIR: ${{ matrix.dir }}
+          EXT: ${{ matrix.ext }}
+          UPDATE_DIR: ${{ matrix.update_dir }}
+          UPDATE_EXT: ${{ matrix.update_ext }}
+        run: |
+          version="${TAG#v}"
+          files=()
+          # stage <dir> <ext> <signed>: moves the one file of that extension to its release name (and its .sig, when
+          # it is an update bundle). By extension: the appimage folder also holds a "Factorio Planner.AppDir" directory.
+          stage() {
+            local src name
+            src=$(find "src-tauri/target/release/bundle/$1" -maxdepth 1 -type f -name "*.$2")
+            if [[ -z "$src" || $(echo "$src" | wc -l) -ne 1 ]]; then echo "expected one .$2 in $1, got: $src" >&2; exit 1; fi
+            name="factorio-planner_${version}_${PLATFORM}.$2"
+            mv "$src" "$name"
+            files+=("$name")
+            if [[ "$3" == signed ]]; then
+              mv "$src.sig" "$name.sig"
+              files+=("$name.sig")
+            fi
+          }
+          if [[ -z "$UPDATE_DIR" ]]; then
+            stage "$DIR" "$EXT" signed
+          else
+            stage "$DIR" "$EXT" unsigned
+            stage "$UPDATE_DIR" "$UPDATE_EXT" signed
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
+
+  # The manifest the app's updater fetches. It goes last, and only when every platform's update bundle and signature
+  # are attached: the updater rejects a manifest with an incomplete platform entry, and a release that is "latest"
+  # before this job ends answers 404 for latest.json, which the app treats as "no update" until its next check.
+  manifest:
+    name: update manifest
+    needs: desktop
+    if: success() && (github.event_name != 'release' || !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Build latest.json
+        run: |
+          gh release view "$TAG" --json body,publishedAt > "$RUNNER_TEMP/release.json"
+          gh release download "$TAG" --pattern '*.sig' --dir "$RUNNER_TEMP/sigs"
+          node scripts/build-update-manifest.mjs --tag "$TAG" --repo "$GITHUB_REPOSITORY" --release "$RUNNER_TEMP/release.json" --sigs "$RUNNER_TEMP/sigs" > latest.json
+          cat latest.json
+      - run: gh release upload "$TAG" latest.json --clobber
