@@ -157,7 +157,9 @@ Each [release](https://github.com/fmonniot/factorio-planner/releases) (not pre-r
 
 - **macOS:** Gatekeeper refuses an app downloaded with a browser. Drag the app to Applications, then remove the quarantine mark once with `xattr -dr com.apple.quarantine "/Applications/Factorio Planner.app"`, or choose **Open Anyway** in **System Settings**, **Privacy & Security** after the first refusal.
 - **Windows:** SmartScreen shows "Windows protected your PC". Choose **More info**, then **Run anyway**.
-- **Linux:** make the file executable with `chmod +x` and run it.
+- **Linux:** make the file executable with `chmod +x` and run it. It needs WebKitGTK 2.40 or newer, which current distributions ship.
+
+The `.msi` is run as an installer; the `.dmg` holds the app to drag to Applications.
 
 The planner also builds as a desktop app with [Tauri](https://tauri.app): a native window around the same site, which also runs the in-game viewer's bridge. You need a Rust toolchain (the one in `bridge/` works) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system, for example the WebKitGTK packages on Linux.
 

@@ -1,7 +1,8 @@
 name: Release the in-game viewer
 
 # When a GitHub release is published, attaches the in-game viewer's downloads to it: the mod zip, one
-# archive of the bridge per platform and the desktop app's installer per platform (.AppImage, .dmg, .msi). The version is the release's tag without its leading "v"; the mod's
+# archive of the bridge per platform and the desktop app's installer per platform (.AppImage, .dmg, .msi).
+# The desktop job needs src-tauri/, so a manual run on an older tag fails there. The version is the release's tag without its leading "v"; the mod's
 # info.json is stamped with it in the zip (scripts/package-viewer-mod.sh), so mod/info.json is not edited per release.
 # The bridge has no C dependency, so the Linux build is static (musl) and the Windows build links the C runtime
 # statically: one file per platform, nothing to install next to it. The binaries and installers are unsigned (no
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to attach the downloads to; it must contain scripts/package-viewer-mod.sh, so only tags cut after the viewer packaging was added
+        description: Existing release tag to attach the downloads to; it must contain scripts/package-viewer-mod.sh and src-tauri/, so only tags cut after the viewer packaging and the desktop app were added
         required: true
 
 permissions:
@@ -94,9 +95,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, platform: linux-x86_64, bundle: appimage }
-          - { os: macos-latest, platform: macos-arm64, bundle: dmg }
-          - { os: windows-latest, platform: windows-x86_64, bundle: msi }
+          - { os: ubuntu-latest, platform: linux-x86_64, bundle: appimage, ext: AppImage }
+          - { os: macos-latest, platform: macos-arm64, bundle: dmg, ext: dmg }
+          - { os: windows-latest, platform: windows-x86_64, bundle: msi, ext: msi }
     defaults:
       run:
         shell: bash
@@ -126,14 +127,20 @@ jobs:
         env:
           # "-" is an ad-hoc signature: no certificate, but Apple silicon refuses an app without any signature.
           APPLE_SIGNING_IDENTITY: '-'
+          # linuxdeploy's bundled strip fails on current distributions' binaries (Linux only).
           NO_STRIP: 'true'
-        run: npx tauri build --bundles ${{ matrix.bundle }} --config "{\"version\":\"${TAG#v}\"}"
+        run: |
+          # A file, not inline JSON: npx.cmd on Windows can strip the quotes of an inline argument.
+          printf '{"version":"%s"}' "${TAG#v}" > "$RUNNER_TEMP/tauri-version.json"
+          npx tauri build --bundles ${{ matrix.bundle }} --config "$RUNNER_TEMP/tauri-version.json"
       - name: Rename
         id: installer
         run: |
           version="${TAG#v}"
-          src=$(ls src-tauri/target/release/bundle/${{ matrix.bundle }}/*)
-          ext="${src##*.}"
+          ext=${{ matrix.ext }}
+          # By extension: the appimage folder also holds a "Factorio Planner.AppDir" directory.
+          src=$(find src-tauri/target/release/bundle/${{ matrix.bundle }} -maxdepth 1 -type f -name "*.$ext")
+          if [[ $(echo "$src" | wc -l) -ne 1 || -z "$src" ]]; then echo "expected one .$ext, got: $src" >&2; exit 1; fi
           name="factorio-planner_${version}_${{ matrix.platform }}.$ext"
           mv "$src" "$name"
           echo "file=$name" >> "$GITHUB_OUTPUT"
