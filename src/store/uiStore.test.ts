@@ -30,7 +30,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 beforeEach(() => {
   localStorageMock.clear()
   vi.clearAllMocks()
-  useUiStore.setState({ rateUnit: 'min', bridgeUrl: 'ws://127.0.0.1:34199/', viewerAutoSend: false, viewerEnabled: false, summaryCollapsed: true, blockGraphView: 'graph', blockMatrixOrder: 'dependency', defaultMachinesRequest: null, revealRowRequest: null })
+  useUiStore.setState({ rateUnit: 'min', bridgeUrl: 'ws://127.0.0.1:34199/', viewerAutoSend: false, viewerEnabled: false, summaryCollapsed: true, blockGraphView: 'graph', blockMatrixOrder: 'dependency', checkForUpdates: true, defaultMachinesRequest: null, revealRowRequest: null })
 })
 
 afterEach(() => {
@@ -135,7 +135,7 @@ describe('defaultMachinesRequest', () => {
     useUiStore.getState().requestDefaultMachines('crafting')
     saveUiState()
     const written = localStorageMock.setItem.mock.calls.at(-1)?.[1] as string
-    expect(Object.keys(JSON.parse(written))).toEqual(['rateUnit', 'bridgeUrl', 'viewerAutoSend', 'viewerEnabled', 'summaryCollapsed', 'blockGraphView', 'blockMatrixOrder'])
+    expect(Object.keys(JSON.parse(written))).toEqual(['rateUnit', 'bridgeUrl', 'viewerAutoSend', 'viewerEnabled', 'summaryCollapsed', 'blockGraphView', 'blockMatrixOrder', 'checkForUpdates'])
   })
 })
 
@@ -152,7 +152,7 @@ describe('revealRowRequest', () => {
     useUiStore.getState().requestRevealRow('a')
     saveUiState()
     const written = localStorageMock.setItem.mock.calls.at(-1)?.[1] as string
-    expect(Object.keys(JSON.parse(written))).toEqual(['rateUnit', 'bridgeUrl', 'viewerAutoSend', 'viewerEnabled', 'summaryCollapsed', 'blockGraphView', 'blockMatrixOrder'])
+    expect(Object.keys(JSON.parse(written))).toEqual(['rateUnit', 'bridgeUrl', 'viewerAutoSend', 'viewerEnabled', 'summaryCollapsed', 'blockGraphView', 'blockMatrixOrder', 'checkForUpdates'])
   })
 })
 
@@ -189,6 +189,13 @@ describe('loadPersistedUiState', () => {
     loadPersistedUiState()
     expect(useUiStore.getState().bridgeUrl).toBe('ws://127.0.0.1:40000/')
     expect(useUiStore.getState().viewerAutoSend).toBe(true)
+  })
+
+  it('checks for updates unless the player turned it off', () => {
+    expect(useUiStore.getState().checkForUpdates).toBe(true)
+    localStorageMock.setItem(UI_STATE_STORAGE_KEY, JSON.stringify({ checkForUpdates: false }))
+    loadPersistedUiState()
+    expect(useUiStore.getState().checkForUpdates).toBe(false)
   })
 
   it('restores the remembered connection switch', () => {

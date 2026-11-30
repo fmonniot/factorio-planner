@@ -450,6 +450,28 @@ A row of a split fluid carries its temperature or range as an orange label after
 Areas are never merged by name: each block has its own pool, so what an area receives or
 sends is relative to its block, and every block has a "Top level".
 
+### Updates (desktop app)
+
+`UpdatesMenuItem` (`UpdatesMenu.tsx`) is an **Updates** item of the [workspace menu](#workspace-menu), present only when the page runs in the desktop app (`readDesktopHost()` finds the app's global). It is a `SubmenuItem` (`variant="controls"`, `role="dialog"` named "Updates") with a download icon, the label and, while an update waits, `<version> available` (`updates-menu-status`) in blue on the right. Its flyout holds:
+
+- the switch **Check for updates automatically** (on by default, remembered in the UI state) and its explanation, which says the check asks github.com for the newest version number when the app starts and once a day, and sends nothing else;
+- one button, **Check for updates…**, which reads **Update to 0.22.0…** while an update waits. It closes the menu and opens the update dialog.
+
+The state behind it is `src/desktop/updates.ts`, over the app's two commands (`check_for_update`, `install_update`, see [spec/tech-stack.md](tech-stack.md#desktop-wrapper-tauri)): `idle`, `checking`, `available`, `installing`, `upToDate` and `failed` (of a check, or of an install). The **automatic check** runs once five seconds after launch and then every 24 hours, never in a browser and not at all while the switch is off. It is silent: an answer of "up to date" or a failure shows nothing, and only an update it finds shows (the dot, the version on the row). A check the player asks for through the button shows its answer whatever it is.
+
+The **update dialog** (`UpdateDialog`, `role="dialog"` named "App update") has one body per state:
+
+| State | Title | Body | Buttons |
+|---|---|---|---|
+| Checking | Checking for updates | "Looking for a newer version…" | Close |
+| Up to date | No update | "Factorio Planner is up to date." | Done |
+| Update waiting | Version 0.22.0 is ready | The release notes (`update-notes`: the release's Markdown as plain headings, bullets and text, without the changelog link line; scrolls when long), then "Your plans are kept. The app restarts when the update is installed." | Later, **Update and restart** |
+| Installing | Updating to 0.22.0 | A progress bar (`role="progressbar"`, "Downloading… 25%", "Installing…" at 100%, an unsized pulse when the size is unknown) and "Your plans are kept. The app restarts when it is done." | none |
+| Check failed | Could not check for updates | The app's sentence (`update-failure`, `role="alert"`) and the technical cause under it | Close, Try again |
+| Install failed | Could not update | The same, with the sentence that fits the cause (an app that cannot replace itself where it is gets the instruction to move it to the Applications folder) | Close, Try again |
+
+While the update installs the dialog cannot be closed (no Close button, Escape and the backdrop do nothing). Later closes the dialog and keeps the update waiting. The notes are shown in the dialog and not linked, because the page may open no link outside the app. The app restarts itself after the install; the page is gone by then.
+
 ### In-game viewer
 
 `ViewerMenuItem` (`ViewerMenu.tsx`) is an **In-game viewer** item of the [workspace menu](#workspace-menu), a `SubmenuItem` (`variant="controls"`: a flyout of controls, `role="dialog"` named "In-game viewer", opened by hover, click or ArrowRight) for the connection to the in-game viewer's bridge, a program on the same computer that passes the plan to the Factorio mod. The row shows a plug icon, the label and, on the right, the badge's short status (`viewer-menu-status`: Off, Connecting, No bridge, No game, Connected, …) behind a coloured dot (blue busy, green connected, amber warning, red error; none while off). The same dot sits on the workspace menu's trigger (`viewer-dot`), so a problem shows without opening anything. Inside a controls flyout the arrow keys, Home and End are the controls' own; Escape returns to the row, and Tab moves between the controls and closes the menu once focus leaves them.
@@ -588,13 +610,14 @@ being opened, else the open one) and a sub-line, and a chevron:
 | Plan has no game | plan name | Choose its game (red) | `Plan: <name>, choose its game` |
 | Open | plan name | the plan's data set: Nullius, Seablock or the uploaded file name | `Plan: <name>` |
 
-While the in-game viewer connection is on, a status dot (`viewer-dot`) sits on the trigger's top-right corner and `. In-game viewer: <badge label>` is appended to the accessible name (for example `Plan: Main. In-game viewer: Connected`); both are absent while the connection is off.
+While the in-game viewer connection is on, a status dot (`viewer-dot`) sits on the trigger's top-right corner and `. In-game viewer: <badge label>` is appended to the accessible name (for example `Plan: Main. In-game viewer: Connected`); both are absent while the connection is off. In the desktop app, while an update waits, a blue dot (`update-dot`) sits on the top-left corner and `. Update <version> available` is appended (see [Updates](#updates-desktop-app)); in a browser neither exists.
 
 It opens a panel named "Plan and game data", in order:
 
 - the [Plans](#plans) section (heading, plan radio items, and while a plan is shown the All plans item and the action tiles), when the list has a plan, and a
   separator after it;
-- the **In-game viewer** submenu item (see [In-game viewer](#in-game-viewer)) and a separator;
+- the **In-game viewer** submenu item (see [In-game viewer](#in-game-viewer));
+- in the desktop app only, the **Updates** submenu item (see [Updates](#updates-desktop-app)), and a separator;
 - only in the editor (a plan open with its game data loaded): the **Default machines** submenu item (see below) and another separator;
 - **Export plan** (enabled in the editor only: it exports the open plan, the library's rows export their own) and **Import plan…** (enabled except while a plan opens; see [Export and import plan](#export-and-import-plan)).
 
