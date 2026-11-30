@@ -41,7 +41,7 @@ export function ProductChangeDialog({
   useEscapeLayer(true, onCancel)
   const add = change === 'add'
   return (
-    <Modal onClose={onCancel} className="p-4 w-[28rem] text-sm">
+    <Modal onClose={onCancel} label={productChangeTitle(change, itemName, blockName)} className="p-4 w-[28rem] text-sm">
       <div data-testid="product-change-confirm">
         <h2 className="font-semibold text-gray-100 mb-2">{productChangeTitle(change, itemName, blockName)}</h2>
         <ul className="list-disc pl-5 space-y-1 text-gray-300 mb-3">

@@ -204,8 +204,8 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal onClose={close} className="w-[28rem] max-w-[calc(100vw-2rem)] bg-gray-900">
-      <div role="dialog" aria-modal="true" aria-label="App update" className="flex flex-col">
+    <Modal onClose={close} label="App update" className="w-[28rem] max-w-[calc(100vw-2rem)] bg-gray-900">
+      <div className="flex flex-col">
         <div className="flex items-start justify-between gap-4 px-5 pt-4 pb-3">
           <h2 className="text-base font-semibold text-gray-100">{title}</h2>
           {!installing && (

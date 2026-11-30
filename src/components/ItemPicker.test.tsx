@@ -104,6 +104,11 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('ItemPicker — recipes mode', () => {
+  it('is a named modal dialog', () => {
+    render(<ItemPicker source="recipes" onSelect={() => {}} onClose={() => {}} />)
+    expect(screen.getByRole('dialog', { name: 'Add recipe' })).toHaveAttribute('aria-modal', 'true')
+  })
+
   it('renders one tab per item-group present in the results, sorted by group order', () => {
     render(<ItemPicker source="recipes" onSelect={() => {}} onClose={() => {}} />)
     const tabs = screen.getAllByTestId('recipe-group-tab')

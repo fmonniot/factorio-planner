@@ -1,17 +1,22 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { useOverlayOpen } from './factory/sidePanel/useDismiss'
+import { useDialogFocus } from './useDialogFocus'
 
 interface ModalProps {
   onClose: () => void
   children: ReactNode
+  /** Accessible name of the dialog (normally its heading's text). */
+  label: string
+  /** `alertdialog` for a confirmation that interrupts the user. */
+  role?: 'dialog' | 'alertdialog'
   className?: string
   /** Leave the undo and redo shortcuts working while this modal is open (the factory overview edits and undoes plan data). */
   undoable?: boolean
 }
 
-export function Modal({ onClose, children, className = '', undoable = false }: ModalProps) {
-  const panelRef = useRef<HTMLDivElement>(null)
+export function Modal({ onClose, children, label, role = 'dialog', className = '', undoable = false }: ModalProps) {
+  const { panelRef, onKeyDown } = useDialogFocus()
   // An open modal owns Escape: the side panel drawer underneath must not also close on it.
   useOverlayOpen(true, undoable)
 
@@ -48,7 +53,12 @@ export function Modal({ onClose, children, className = '', undoable = false }: M
       <div
         ref={panelRef}
         data-testid="modal-panel"
-        className={`bg-gray-900 border border-gray-700 rounded-lg shadow-2xl ${capClasses} ${className}`}
+        role={role}
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        className={`bg-gray-900 border border-gray-700 rounded-lg shadow-2xl outline-none ${capClasses} ${className}`}
       >
         {children}
       </div>

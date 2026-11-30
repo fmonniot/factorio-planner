@@ -429,7 +429,7 @@ export function TechTreeModal({ gameData, onClose }: { gameData: GameData; onClo
   const btn = 'text-sm bg-gray-800 text-gray-200 hover:text-white border border-gray-600 rounded px-3 py-1'
 
   return (
-    <Modal onClose={onClose} className="w-[96vw] h-[92vh] flex flex-col overflow-hidden">
+    <Modal onClose={onClose} label="Technology tree" className="w-[96vw] h-[92vh] flex flex-col overflow-hidden">
       <div className="p-3 border-b border-gray-700 flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 className="text-lg font-semibold text-amber-200">Technology tree</h2>
         <span data-testid="tech-tree-horizon" className="text-xs text-gray-400">

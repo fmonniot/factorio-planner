@@ -62,7 +62,7 @@ export function usePlanDialogs(): PlanDialogs {
         />
       )}
       {dialog?.kind === 'delete' && pinned && (
-        <Modal onClose={close} className="p-4 w-96 text-sm">
+        <Modal onClose={close} label={`Delete plan "${pinned.name}"?`} className="p-4 w-96 text-sm">
           <h2 className="font-semibold text-gray-100 mb-2">Delete plan &quot;{pinned.name}&quot;?</h2>
           {deleteBody}
           <div className="flex justify-end gap-2">
@@ -78,7 +78,7 @@ export function usePlanDialogs(): PlanDialogs {
         </Modal>
       )}
       {dialog?.kind === 'error' && (
-        <Modal onClose={close} className="p-4 w-96 text-sm">
+        <Modal onClose={close} label="Plan action failed" className="p-4 w-96 text-sm">
           <h2 className="font-semibold text-gray-100 mb-2">Plan action failed</h2>
           <pre className="whitespace-pre-wrap text-red-400 text-xs mb-3">{dialog.message}</pre>
           <div className="flex justify-end">

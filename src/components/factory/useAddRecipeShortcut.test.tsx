@@ -66,7 +66,7 @@ describe('useAddRecipeShortcut', () => {
     const overlay = render(<Overlay />)
     press({ key: 'r' })
     overlay.unmount()
-    const modal = render(<Modal onClose={() => {}}>x</Modal>)
+    const modal = render(<Modal label="Test" onClose={() => {}}>x</Modal>)
     press({ key: 'r' })
     modal.unmount()
     expect(onAdd).not.toHaveBeenCalled()

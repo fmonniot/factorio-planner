@@ -13,9 +13,6 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 
 ## Bugs
 
-
-- [ ] **Modals have no dialog semantics.** `Modal.tsx` has no `role="dialog"`, `aria-modal` or `aria-labelledby`, and focus neither moves into a modal nor stays inside it. Applies to every modal, the New plan dialog included.
-
 ## Integrations
 
 - [ ] **In-game viewer local end-to-end script.** A script that runs a real game with the real bridge and checks: a full snapshot arrives right after a save load on a fresh socket, a transfer started while the game is paused completes after unpausing, and the timing of `send_udp`. Not for CI (it needs Factorio). Only worth doing if automating the in-game mod becomes necessary; the manual `mod/CHECKLIST.md` covers it today. Source: the local end-to-end script in [Phase 5](archive/in-game-viewer/plan.md#phase-5--end-to-end-and-release).

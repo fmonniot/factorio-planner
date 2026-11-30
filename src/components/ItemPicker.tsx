@@ -13,6 +13,7 @@ import { ENERGY_ITEM_IDS, isEnergyItem } from '../data/electricity'
 import { fmtTemperatureRange } from './factory/temperature'
 import type { Item, Recipe, GameData } from '../data/types'
 import { useOverlayOpen } from './factory/sidePanel/useDismiss'
+import { useDialogFocus } from './useDialogFocus'
 import { tipProps } from './tipProps'
 import { TipWrap } from './TipWrap'
 import { focusFirstSlot, moveGridFocus, onPickerSearchKeyDown, pickFirstMatch, isPlainEnter, slotsOf } from './gridNav'
@@ -202,9 +203,11 @@ function focusActiveTab(strip: HTMLElement | null, search: HTMLElement | null): 
 }
 
 function PickerFrame({
-  onClose, onEscape, sidePanel, children, width = 'w-[32rem]',
+  onClose, onEscape, sidePanel, children, label, width = 'w-[32rem]',
 }: {
   onClose: () => void
+  /** Accessible name of the dialog (the heading's text). */
+  label: string
   /** Escape steps back instead of closing (a drill-in view is open). */
   onEscape?: () => void
   sidePanel?: React.ReactNode
@@ -213,6 +216,7 @@ function PickerFrame({
 }) {
   // An open picker owns Escape: the side panel drawer underneath must not also close on it.
   useOverlayOpen()
+  const { panelRef, onKeyDown } = useDialogFocus()
   // Close on Escape (or step back one level when the caller has a drill-in view open).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -231,7 +235,15 @@ function PickerFrame({
     >
       {/* Anchor: positions the picker centered while letting the side panel float to the right without shifting layout. */}
       <div className="relative">
-        <div className={`bg-gray-900 border border-gray-700 rounded-lg ${width} max-w-[calc(100vw-1rem)] max-h-[85dvh] flex flex-col shadow-2xl`}>
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={label}
+          tabIndex={-1}
+          onKeyDown={onKeyDown}
+          className={`bg-gray-900 border border-gray-700 rounded-lg ${width} max-w-[calc(100vw-1rem)] max-h-[85dvh] flex flex-col shadow-2xl outline-none`}
+        >
           {children}
         </div>
         {sidePanel && (
@@ -514,7 +526,7 @@ function RecipePickerBody({ gameData, filterByItemId, consumesItemId, presentRec
   }
 
   return (
-    <PickerFrame onClose={onClose} onEscape={openGroup ? closeFuelView : undefined} sidePanel={sidePanel}>
+    <PickerFrame label="Add recipe" onClose={onClose} onEscape={openGroup ? closeFuelView : undefined} sidePanel={sidePanel}>
       {/* Header: title + search + close */}
       <div className="p-3 border-b border-gray-700 flex items-center gap-3">
         <h2 className="text-lg font-semibold text-amber-200 shrink-0">Add recipe</h2>
@@ -741,7 +753,7 @@ function ItemPickerBody({ gameData, initialQuery, presentItems, onSelect, onClos
   }
 
   return (
-    <PickerFrame onClose={onClose}>
+    <PickerFrame label="Add product" onClose={onClose}>
       {/* Header */}
       <div className="p-3 border-b border-gray-700 flex items-center gap-3">
         <h2 className="text-lg font-semibold text-amber-200 shrink-0">Add product</h2>
