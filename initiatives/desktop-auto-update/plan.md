@@ -1,6 +1,6 @@
 # Desktop auto-update
 
-Status: Future
+Status: Active
 
 A player who installed the desktop app learns of a new version only by visiting the releases page, then downloads an installer and, on macOS, goes through Gatekeeper again (`xattr -dr com.apple.quarantine …`). Releases come every few days, so most players run an old build. This initiative makes the app update itself with one click, macOS first, Linux and Windows as far as the same mechanism carries them.
 
@@ -37,7 +37,7 @@ What it does not fix: the first install, and the Windows and Linux warnings on f
 
 ### Pipeline (`release-viewer.yml`)
 
-- `desktop` job: add `createUpdaterArtifacts: true` to `tauri.conf.json`, pass the two signing secrets, and upload the update bundles with the installers. On macOS the build must also produce the `.app` target (`--bundles app,dmg`), because the updater bundle is the tarred `.app`. Asset names follow the existing pattern: `factorio-planner_<version>_macos-arm64.app.tar.gz`, `…_linux-x86_64.AppImage` (the installer is the update), `…_windows-x86_64.msi`, each with a `.sig`.
+- `desktop` job: switch on `bundle.createUpdaterArtifacts` in the `--config` file that already carries the version (not in `tauri.conf.json`, so a `tauri build` on a checkout makes no signatures and needs no key), pass the two signing secrets, and upload the update bundles with the installers. The CLI also requires `plugins.updater.pubkey` in `tauri.conf.json` before it signs anything ("plugins > updater doesn't exist" otherwise), and decodes it, so the real public key goes there with the endpoint in Phase 1, not Phase 2. On macOS the build must also produce the `.app` target (`--bundles app,dmg`), because the updater bundle is the tarred `.app`. Asset names follow the existing pattern: `factorio-planner_<version>_macos-arm64.app.tar.gz`, `…_linux-x86_64.AppImage` (the installer is the update), `…_windows-x86_64.msi`, each with a `.sig`.
 - New `manifest` job, `needs: desktop`, runs only when all three platforms succeeded (the matrix is `fail-fast: false`, and the updater rejects a manifest with an incomplete platform entry). It downloads the three `.sig` files, runs `scripts/build-update-manifest.mjs`, and uploads `latest.json` **last**:
 
   ```json
@@ -120,6 +120,14 @@ Not tested, and to check in Phase 3 or on the named machine:
 - Linux (AppImage replacement) and Windows (MSI, UAC).
 
 ### Phase 1 — pipeline
+
+In review. Before the first release that carries it, the maintainer does the one-time setup:
+
+1. `npx tauri signer generate -w ~/.tauri/factorio-planner.key`, with a password. Back the private key and the password up in the password manager first.
+2. Replace the placeholder `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` with the content of the `.pub` file (a public key, safe to commit). Until then a release build fails on the placeholder, on purpose.
+3. In the repository's settings create the environment `release` and add the secrets `TAURI_SIGNING_PRIVATE_KEY` (the key file's content) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. If the environment limits deployment branches and tags, allow the release tags (`v*`) and the branch a manual dispatch runs from.
+
+Scope:
 
 Key pair and secrets, `createUpdaterArtifacts`, the macOS `app` bundle, signature upload, `scripts/build-update-manifest.mjs` with its test, the `manifest` job. Nothing in the app uses the manifest yet, so it ships safely: release `N` carries `latest.json`. Update [spec/tech-stack.md](../../spec/tech-stack.md) (Installers) and the header comment of `release-viewer.yml`.
 
