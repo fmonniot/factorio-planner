@@ -13,9 +13,6 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 
 ## Bugs
 
-- [ ] **Modal focus gaps.** `Modal` gives the focus back only to a control that is still in the page, so a modal opened from a menu item (the update, viewer and plan dialogs) drops it on the page when closed; it should land on the menu's trigger. Tab also wraps only inside the panel's own DOM, so a popup the modal portals out (a picker, a dropdown) lets Tab reach the page behind, and the item and recipe pickers' own frame has no dialog role, `aria-modal` or focus handling at all.
-
-
 ## Integrations
 
 - [ ] **In-game viewer local end-to-end script.** A script that runs a real game with the real bridge and checks: a full snapshot arrives right after a save load on a fresh socket, a transfer started while the game is paused completes after unpausing, and the timing of `send_udp`. Not for CI (it needs Factorio). Only worth doing if automating the in-game mod becomes necessary; the manual `mod/CHECKLIST.md` covers it today. Source: the local end-to-end script in [Phase 5](archive/in-game-viewer/plan.md#phase-5--end-to-end-and-release).

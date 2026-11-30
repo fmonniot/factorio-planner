@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { useOverlayOpen } from './factory/sidePanel/useDismiss'
+import { useDialogFocus } from './useDialogFocus'
 
 interface ModalProps {
   onClose: () => void
@@ -14,12 +15,8 @@ interface ModalProps {
   undoable?: boolean
 }
 
-const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
 export function Modal({ onClose, children, label, role = 'dialog', className = '', undoable = false }: ModalProps) {
-  const panelRef = useRef<HTMLDivElement>(null)
-  // Read during the first render, before a child's autoFocus has run: the control the user opened the modal from.
-  const [opener] = useState(() => document.activeElement)
+  const { panelRef, onKeyDown } = useDialogFocus()
   // An open modal owns Escape: the side panel drawer underneath must not also close on it.
   useOverlayOpen(true, undoable)
 
@@ -33,36 +30,6 @@ export function Modal({ onClose, children, label, role = 'dialog', className = '
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
-
-  // Focus moves into the modal on open (unless a child already took it, like an autofocused field) and goes back to where it was on close when nothing else took it.
-  useEffect(() => {
-    const panel = panelRef.current
-    if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true })
-    return () => {
-      // Only when the focus was lost with the panel: a caller that already put it somewhere (back on its button) keeps its choice.
-      const lost = !document.activeElement || document.activeElement === document.body
-      if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
-    }
-  }, [opener])
-
-  // Tab wraps around the modal's own controls instead of reaching the page behind it.
-  function handleKeyDown(e: React.KeyboardEvent) {
-    const panel = panelRef.current
-    if (e.key !== 'Tab' || e.defaultPrevented || !panel || !(e.target instanceof Node) || !panel.contains(e.target)) return
-    const tabbable = Array.from(panel.querySelectorAll<HTMLElement>(TABBABLE)).filter(el => !el.closest('[inert]') && (typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true })))
-    const first = tabbable[0]
-    const last = tabbable[tabbable.length - 1]
-    if (!first || !last) {
-      e.preventDefault()
-      panel.focus()
-    } else if (e.shiftKey && (e.target === first || e.target === panel)) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && e.target === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
 
   function handleBackdropClick(e: React.MouseEvent) {
     if (e.target === e.currentTarget) onClose()
@@ -90,7 +57,7 @@ export function Modal({ onClose, children, label, role = 'dialog', className = '
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        onKeyDown={handleKeyDown}
+        onKeyDown={onKeyDown}
         className={`bg-gray-900 border border-gray-700 rounded-lg shadow-2xl outline-none ${capClasses} ${className}`}
       >
         {children}

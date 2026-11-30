@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { render, screen, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { Modal } from './Modal'
+import { MenuButton, SubmenuItem, ITEM_CLASS } from './MenuButton'
 import { isUndoBlockedByOverlay } from './factory/sidePanel/useDismiss'
 
 const panelClass = (className?: string) => {
@@ -104,5 +108,92 @@ describe('Modal dialog semantics', () => {
     expect(document.activeElement).toBe(first)
     fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })
     expect(document.activeElement).toBe(last)
+  })
+})
+
+function MenuOpensModal({ nested = false }: { nested?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const item = (close: (returnFocus: boolean) => void) => (
+    <button type="button" role="menuitem" tabIndex={-1} className={ITEM_CLASS} onClick={() => { close(false); setOpen(true) }}>Open it</button>
+  )
+  return (
+    <>
+      <MenuButton label="Menu" menuLabel="Main" align="left">
+        {close => nested
+          ? <SubmenuItem label="More" menuLabel="More options">{item(close)}</SubmenuItem>
+          : item(close)}
+      </MenuButton>
+      {open && <Modal label="Opened" onClose={() => setOpen(false)}><button>inside</button></Modal>}
+    </>
+  )
+}
+
+describe('Modal focus return from a menu', () => {
+  it('lands on the menu trigger when the modal was opened from one of its items', async () => {
+    const user = userEvent.setup()
+    render(<MenuOpensModal />)
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Open it' }))
+    expect(screen.getByRole('dialog', { name: 'Opened' })).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }))
+  })
+
+  it('lands on the top-level trigger when the item sat in a flyout', async () => {
+    const user = userEvent.setup()
+    render(<MenuOpensModal nested />)
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    await user.click(screen.getByRole('menuitem', { name: 'More' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Open it' }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }))
+  })
+})
+
+describe('Modal Tab with a popup portalled out', () => {
+  function WithPopup() {
+    return (
+      <Modal label="L" onClose={() => {}}>
+        <button>before</button>
+        <button>opener</button>
+        <button>after</button>
+        {createPortal(<div data-testid="popup"><button>p1</button><button>p2</button></div>, document.body)}
+      </Modal>
+    )
+  }
+
+  it('keeps Tab inside the popup while it has controls left', () => {
+    render(<WithPopup />)
+    const p1 = screen.getByText('p1')
+    p1.focus()
+    expect(fireEvent.keyDown(p1, { key: 'Tab' })).toBe(true)
+  })
+
+  it('goes on in the dialog after the popup\'s last control, from the control that opened it', () => {
+    render(<WithPopup />)
+    screen.getByText('opener').focus()
+    const p2 = screen.getByText('p2')
+    p2.focus()
+    fireEvent.keyDown(p2, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByText('after'))
+  })
+
+  it('goes back to the opening control on Shift+Tab off the popup\'s first control', () => {
+    render(<WithPopup />)
+    screen.getByText('opener').focus()
+    const p1 = screen.getByText('p1')
+    p1.focus()
+    fireEvent.keyDown(p1, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(screen.getByText('opener'))
+  })
+
+  it('leaves a Tab the popup handled itself alone', () => {
+    render(<WithPopup />)
+    const p2 = screen.getByText('p2')
+    p2.focus()
+    p2.addEventListener('keydown', e => e.preventDefault())
+    fireEvent.keyDown(p2, { key: 'Tab' })
+    expect(document.activeElement).toBe(p2)
   })
 })

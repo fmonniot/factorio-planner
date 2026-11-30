@@ -154,6 +154,30 @@ test.describe('workspace menu', () => {
     await expect(button).toBeFocused()
   })
 
+  test('a dialog opened from a menu item gives the focus back to the menu trigger', async ({ page }) => {
+    await setup(page)
+    const menu = await openAppMenu(page)
+    await menu.getByRole('menuitem', { name: 'Rename' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(menuTrigger(page)).toBeFocused()
+  })
+
+  test('the Add recipe picker is a named dialog that keeps Tab inside and gives the focus back', async ({ page }) => {
+    await setup(page)
+    await page.keyboard.press('r')
+    const dialog = page.getByRole('dialog', { name: 'Add recipe' })
+    await expect(dialog).toHaveAttribute('aria-modal', 'true')
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      await expect(dialog.locator(':focus')).toHaveCount(1)
+    }
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+  })
+
   test('New plan on Seablock from the library loads it and checks it in the menu', async ({ page }) => {
     await page.goto('./')
     await libraryView(page).getByRole('button', { name: 'New plan', exact: true }).click()
