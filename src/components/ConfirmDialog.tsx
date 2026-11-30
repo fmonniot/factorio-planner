@@ -13,8 +13,8 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onClose }: ConfirmDialogProps) {
   return (
     <ModalPortal>
-    <Modal onClose={onClose} className="p-4 w-96 text-sm">
-      <div role="alertdialog" aria-label={title}>
+    <Modal onClose={onClose} label={title} role="alertdialog" className="p-4 w-96 text-sm">
+      <div>
         <h2 className="font-semibold text-gray-100 mb-2">{title}</h2>
         <p className="text-gray-300 mb-3">{message}</p>
         <div className="flex justify-end gap-2">

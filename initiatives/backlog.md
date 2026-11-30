@@ -14,7 +14,6 @@ Markers: `[ ]` not started · `[~]` partly done (the item says what is missing)
 ## Bugs
 
 
-- [ ] **Modals have no dialog semantics.** `Modal.tsx` has no `role="dialog"`, `aria-modal` or `aria-labelledby`, and focus neither moves into a modal nor stays inside it. Applies to every modal, the New plan dialog included.
 
 ## Integrations
 

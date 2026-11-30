@@ -133,7 +133,7 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
   const dialogs = (
     <>
       {dialog?.kind === 'checking' && (
-        <Modal onClose={close} className="p-4 w-96 text-sm">
+        <Modal onClose={close} label="Reading the game data" className="p-4 w-96 text-sm">
           <p role="status" className="text-gray-200">Reading the game data…</p>
           <p className="text-gray-300 text-xs mt-1 mb-3 truncate">{dialog.fileName}</p>
           <div className="flex justify-end mt-3">
@@ -147,7 +147,7 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
         </Modal>
       )}
       {dialog?.kind === 'needs-file' && (
-        <Modal onClose={close} className="p-4 w-96 text-sm">
+        <Modal onClose={close} label={`Import "${dialog.fileName}"?`} className="p-4 w-96 text-sm">
           <h2 className="font-semibold text-gray-100 mb-2">Import &quot;{dialog.fileName}&quot;?</h2>
           <div className="flex flex-col items-start gap-2">
             <UploadFilePrompt dataSet={dialog.dataSet} onStored={() => {
@@ -167,7 +167,7 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
         </Modal>
       )}
       {dialog?.kind === 'choose-game' && (
-        <Modal onClose={close} className="p-4 w-96 text-sm">
+        <Modal onClose={close} label="Which game is the plan for?" className="p-4 w-96 text-sm">
           <h2 className="font-semibold text-gray-100 mb-1">Which game is the plan for?</h2>
           <p className="text-gray-300 text-xs mb-3 truncate">{dialog.fileName}</p>
           <DataSetChoice onPick={id => void run(dialog.appState, dialog.fileName, id, 'picked', false)} onUploaded={id => {
@@ -188,7 +188,7 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
         </Modal>
       )}
       {dialog?.kind === 'warning' && (
-        <Modal onClose={close} className="p-4 w-96 text-sm">
+        <Modal onClose={close} label={`Import "${dialog.fileName}"?`} className="p-4 w-96 text-sm">
           <h2 className="font-semibold text-gray-100 mb-2">Import &quot;{dialog.fileName}&quot;?</h2>
           <p className="text-amber-400 text-xs mb-3" data-testid="import-unknown-ids">
             {dialog.unknownIds.length} recipe(s) or item(s) are not in the game data of {dataSetName(dialog.dataSet)} and cannot be produced: {dialog.unknownIds.slice(0, 5).join(', ')}{dialog.unknownIds.length > 5 ? '…' : ''}.
@@ -212,7 +212,7 @@ export function usePlanImport(): { startImport: () => void; dialog: ReactNode } 
         </Modal>
       )}
       {dialog?.kind === 'error' && (
-        <Modal onClose={close} className="p-4 w-96 text-sm">
+        <Modal onClose={close} label={`Could not import "${dialog.fileName}"`} className="p-4 w-96 text-sm">
           <h2 className="font-semibold text-gray-100 mb-2">Could not import &quot;{dialog.fileName}&quot;</h2>
           <pre className="whitespace-pre-wrap text-red-400 text-xs mb-3">{dialog.message}</pre>
           <div className="flex justify-end">

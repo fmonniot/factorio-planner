@@ -24,7 +24,7 @@ export function NewPlanDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal onClose={onClose} className="p-4 w-96 text-sm">
+    <Modal onClose={onClose} label="New plan" className="p-4 w-96 text-sm">
       <h2 className="font-semibold text-gray-100 mb-1">New plan</h2>
       <p className="text-gray-300 text-xs mb-3">Which game is the plan for?</p>
       <DataSetChoice disabled={busy} onPick={id => run(createPlanFor(id))} onUploaded={id => run(createPlanFor(id, { reload: true }))} />

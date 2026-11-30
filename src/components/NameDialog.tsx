@@ -22,10 +22,8 @@ export function NameDialog({ title, label, submitLabel, initialName, maxLength, 
   const blank = name.trim() === ''
   return (
     <ModalPortal>
-    <Modal onClose={onClose} className="p-4 w-80 text-sm">
+    <Modal onClose={onClose} label={title} className="p-4 w-80 text-sm">
       <form
-        role="dialog"
-        aria-label={title}
         onSubmit={e => {
           e.preventDefault()
           if (!blank) onSubmit(name.trim())

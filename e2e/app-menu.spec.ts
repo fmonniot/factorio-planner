@@ -137,6 +137,23 @@ test.describe('workspace menu', () => {
     await expect(menu.getByRole('menuitem', { name: 'Import plan' })).toBeEnabled()
   })
 
+  test('the New plan modal is a named dialog that holds the focus and gives it back', async ({ page }) => {
+    await page.goto('./')
+    const button = libraryView(page).getByRole('button', { name: 'New plan', exact: true })
+    await button.click()
+    const dialog = page.getByRole('dialog', { name: 'New plan' })
+    await expect(dialog).toHaveAttribute('aria-modal', 'true')
+    await expect(dialog).toBeFocused()
+    // Tab never leaves the dialog.
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('Tab')
+      await expect(dialog.locator(':focus')).toHaveCount(1)
+    }
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(button).toBeFocused()
+  })
+
   test('New plan on Seablock from the library loads it and checks it in the menu', async ({ page }) => {
     await page.goto('./')
     await libraryView(page).getByRole('button', { name: 'New plan', exact: true }).click()

@@ -127,11 +127,11 @@ describe('useUndoShortcuts', () => {
 
   it('works inside an undoable modal, not inside a plain one', () => {
     renderHook(() => useUndoShortcuts())
-    const plain = render(<Modal onClose={() => {}}>x</Modal>)
+    const plain = render(<Modal label="Test" onClose={() => {}}>x</Modal>)
     press({ key: 'z', ctrlKey: true })
     expect(products()).toHaveLength(1)
     plain.unmount()
-    const undoable = render(<Modal onClose={() => {}} undoable>x</Modal>)
+    const undoable = render(<Modal label="Test" onClose={() => {}} undoable>x</Modal>)
     press({ key: 'z', ctrlKey: true })
     expect(products()).toEqual([])
     undoable.unmount()
@@ -139,7 +139,7 @@ describe('useUndoShortcuts', () => {
 
   it('is blocked by another overlay opened over an undoable modal', () => {
     renderHook(() => useUndoShortcuts())
-    render(<><Modal onClose={() => {}} undoable>x</Modal><Overlay /></>)
+    render(<><Modal label="Test" onClose={() => {}} undoable>x</Modal><Overlay /></>)
     press({ key: 'z', ctrlKey: true })
     expect(products()).toHaveLength(1)
   })

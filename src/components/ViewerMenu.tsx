@@ -238,8 +238,8 @@ export function ViewerTroubleshootDialog({ onClose }: { onClose: () => void }) {
   const state = useViewerState()
   const steps = troubleshootSteps(state, desktopHost)
   return (
-    <Modal onClose={onClose} className="w-[34rem] max-w-[calc(100vw-2rem)] bg-gray-900">
-      <div role="dialog" aria-modal="true" aria-label="Troubleshoot the in-game viewer" className="flex flex-col">
+    <Modal onClose={onClose} label="Troubleshoot the in-game viewer" className="w-[34rem] max-w-[calc(100vw-2rem)] bg-gray-900">
+      <div className="flex flex-col">
         <div className="flex items-start justify-between gap-4 px-5 pt-4 pb-3">
           <div className="flex flex-col gap-1">
             <h2 className="text-base font-semibold text-gray-100">Troubleshoot the in-game viewer</h2>

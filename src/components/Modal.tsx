@@ -5,13 +5,20 @@ import { useOverlayOpen } from './factory/sidePanel/useDismiss'
 interface ModalProps {
   onClose: () => void
   children: ReactNode
+  /** Accessible name of the dialog (normally its heading's text). */
+  label: string
+  /** `alertdialog` for a confirmation that interrupts the user. */
+  role?: 'dialog' | 'alertdialog'
   className?: string
   /** Leave the undo and redo shortcuts working while this modal is open (the factory overview edits and undoes plan data). */
   undoable?: boolean
 }
 
-export function Modal({ onClose, children, className = '', undoable = false }: ModalProps) {
+const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+export function Modal({ onClose, children, label, role = 'dialog', className = '', undoable = false }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
+  const openerRef = useRef<Element | null>(null)
   // An open modal owns Escape: the side panel drawer underneath must not also close on it.
   useOverlayOpen(true, undoable)
 
@@ -25,6 +32,39 @@ export function Modal({ onClose, children, className = '', undoable = false }: M
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
+
+  // Focus moves into the modal on open (unless a child already took it, like an autofocused field) and goes back to where it was on close when nothing else took it.
+  useEffect(() => {
+    const panel = panelRef.current
+    // Kept in a ref: StrictMode runs this effect twice, and the second run would otherwise take the panel itself for the opener.
+    openerRef.current ??= document.activeElement
+    const opener = openerRef.current
+    if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true })
+    return () => {
+      // Only when the focus was lost with the panel: a caller that already put it somewhere (back on its button) keeps its choice.
+      const lost = !document.activeElement || document.activeElement === document.body
+      if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [])
+
+  // Tab wraps around the modal's own controls instead of reaching the page behind it.
+  function handleKeyDown(e: React.KeyboardEvent) {
+    const panel = panelRef.current
+    if (e.key !== 'Tab' || e.defaultPrevented || !panel || !(e.target instanceof Node) || !panel.contains(e.target)) return
+    const tabbable = Array.from(panel.querySelectorAll<HTMLElement>(TABBABLE))
+    const first = tabbable[0]
+    const last = tabbable[tabbable.length - 1]
+    if (!first || !last) {
+      e.preventDefault()
+      panel.focus()
+    } else if (e.shiftKey && (e.target === first || e.target === panel)) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && e.target === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
 
   function handleBackdropClick(e: React.MouseEvent) {
     if (e.target === e.currentTarget) onClose()
@@ -48,7 +88,12 @@ export function Modal({ onClose, children, className = '', undoable = false }: M
       <div
         ref={panelRef}
         data-testid="modal-panel"
-        className={`bg-gray-900 border border-gray-700 rounded-lg shadow-2xl ${capClasses} ${className}`}
+        role={role}
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className={`bg-gray-900 border border-gray-700 rounded-lg shadow-2xl outline-none ${capClasses} ${className}`}
       >
         {children}
       </div>
