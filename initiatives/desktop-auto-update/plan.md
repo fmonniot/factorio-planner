@@ -23,7 +23,7 @@ The updater has its own trust chain, separate from the operating system's:
 2. `bundle.createUpdaterArtifacts: true` makes the build emit, next to the installers: `Factorio Planner.app.tar.gz` + `.sig` (macOS), the `.AppImage` + `.sig` (Linux), the `.msi` + `.sig` (Windows).
 3. The app fetches a manifest, compares versions, downloads the bundle for its platform, checks the signature against the embedded public key, and replaces itself.
 
-What this buys on macOS: the update never goes through a browser, so the new bundle has no `com.apple.quarantine` attribute and Gatekeeper has nothing to assess. The first install still needs the existing one-time workaround; every update after it needs none. **This is the assumption the whole macOS story rests on, and the Tauri documentation is silent on it** (Apple signing, ad-hoc signatures, quarantine and non-writable install locations are not discussed), so [Phase 0](#phase-0--spike-on-a-real-mac) tests it before anything else is built.
+What this buys on macOS: the update never goes through a browser, so the new bundle has no `com.apple.quarantine` attribute and Gatekeeper has nothing to assess. The first install still needs the existing one-time workaround; every update after it needs none. The Tauri documentation is silent on this (Apple signing, ad-hoc signatures, quarantine and non-writable install locations are not discussed), so [Phase 0](#phase-0--spike-on-a-real-mac) tested it on a real Mac before anything was built, and it holds (see [Phase 0 result](#phase-0-result-2026-11-29)).
 
 What it does not fix: the first install, and the Windows and Linux warnings on first launch. Those need a paid certificate and are a separate decision (see [Alternatives](#alternatives-considered)).
 
@@ -66,7 +66,7 @@ What it does not fix: the first install, and the Windows and Linux warnings on f
   - `install_update(on_progress: Channel<Progress>) -> Result<(), String>` downloads and installs the stored update, streaming `{ downloaded, total }`, then restarts the app. It takes no URL and no version from the page: it installs only what `check_for_update` found. On Windows the installer ends the process itself; that is expected.
 - The capability file gains `allow-check-for-update` and `allow-install-update` and nothing from `updater:*`, so the page cannot call the plugin's own commands, change an endpoint or install anything but what the app found. The CSP stays as is: the app loads no remote content, the Rust side does the network.
 - **Debug-only endpoint override.** In debug builds `FACTORIO_PLANNER_UPDATE_URL` replaces the endpoint (the plugin's `updater_builder()` allows it, and only Rust code can use it), so the update path can be exercised against a local server without cutting a release. Release builds have no override.
-- Install location. The app cannot replace itself where it cannot write (macOS: app translocation after running straight from the `.dmg` or Downloads, or a root-owned `/Applications`; Linux: an AppImage in a read-only place). Before installing, the command resolves the bundle path and fails early with a sentence that names the fix ("Move Factorio Planner to the Applications folder, then reopen it"), not the OS error. The Phase 0 spike decides which cases actually fail.
+- Install location. On macOS the plugin already copes with a folder the player cannot write to (a root-owned `/Applications`): it falls back to a native administrator-password dialog, keeps a backup and restores the old app if that fails. What it cannot do is replace an app that sits on a read-only volume, which is what a player gets by running the app straight from the mounted `.dmg`; the spike saw `ReadOnlyFilesystem`, raised after the download and before anything was replaced. So the command maps that error, and a bundle path under `/Volumes/` or `AppTranslocation`, to a sentence that names the fix ("Move Factorio Planner to the Applications folder, then reopen it"), and every other error to a plain "The update could not be installed" with the cause as detail. Linux: an AppImage in a read-only place fails the same way and gets the same treatment.
 
 ### The planner (`src/`)
 
@@ -81,9 +81,9 @@ What it does not fix: the first install, and the Windows and Linux warnings on f
 
 | Platform | Updates by | Works the same? | Caveats |
 |---|---|---|---|
-| macOS arm64 | Replacing the `.app` from the `.app.tar.gz` | Goal | Ad-hoc signature only; relies on no quarantine on the new bundle (Phase 0). Running from the `.dmg` or from Downloads cannot update. |
+| macOS arm64 | Replacing the `.app` from the `.app.tar.gz` | Goal; works in the spike | Ad-hoc signature only. Running from the mounted `.dmg` cannot update (read-only); a root-owned `/Applications` asks for the administrator password. |
 | Linux x86-64 | Replacing the `.AppImage` file in place (the file the app was started from) | Yes, by the same code | The file's folder must be writable. Not an option for a `.deb`/`.rpm` (none are built). 104 MB per update. |
-| Windows x86-64 | Running the new `.msi` through the installer (`passive` mode); the installer closes the app and the app restarts | Mostly | A per-machine MSI needs elevation, so a UAC prompt is likely and the update is not silent (the docs are silent on this; Phase 0 or a Windows machine confirms). The no-prompt route is a per-user NSIS installer (`installMode: currentUser`), which is a different installer than today's `.msi`: switching leaves MSI users with two uninstall entries, so it is a separate decision and not part of v1. |
+| Windows x86-64 | Running the new `.msi` through the installer (`passive` mode); the installer closes the app and the app restarts | Mostly | A per-machine MSI needs elevation, so a UAC prompt is likely and the update is not silent (the docs are silent on this; a Windows machine confirms). The no-prompt route is a per-user NSIS installer (`installMode: currentUser`), which is a different installer than today's `.msi`: switching leaves MSI users with two uninstall entries, so it is a separate decision and not part of v1. |
 
 Intel macOS and Windows/Linux arm64 have no installers today, so they have no manifest entry and no update. Adding an installer means adding its manifest entry.
 
@@ -91,18 +91,33 @@ Intel macOS and Windows/Linux arm64 have no installers today, so they have no ma
 
 ### Phase 0 — spike on a real Mac
 
-No pipeline, no UI: prove the mechanism on the exact configuration the project ships (ad-hoc signed, no notarization), in a scratch branch.
+Done on 2026-11-29; the result is [below](#phase-0-result-2026-11-29). The method, so it can be repeated:
 
-1. Generate a throwaway key pair. Build the app twice, `0.0.1` and `0.0.2`, with `createUpdaterArtifacts`, the key and a config override pointing the endpoint at `http://127.0.0.1:<port>/latest.json` (`dangerousInsecureTransportProtocol`; production builds enforce TLS).
-2. Download the `0.0.1` `.dmg` **through a browser** so it is quarantined, install it as a player would, remove the quarantine from the app once with `xattr`, and launch it.
-3. Serve a hand-written `latest.json` and the `0.0.2` bundle from a local server and drive the update.
-4. Record, for each of `/Applications`, `~/Applications` and running from the mounted `.dmg`:
-   - Does the update apply, and does the relaunched app run with no Gatekeeper prompt?
-   - `xattr -l` on the new bundle: is `com.apple.quarantine` absent?
-   - `codesign -dv` on the new bundle: still a valid ad-hoc signature?
-   - Do plans in localStorage and IndexedDB survive?
-   - What exactly happens when the location is not writable (error text, partial state)?
-5. Pass criteria: the update applies from `/Applications` and `~/Applications` with no prompt, no quarantine mark, and plans intact. If a prompt appears or the bundle is quarantined, the macOS half of this initiative needs an Apple Developer account (see Alternatives) and the rest waits on that decision.
+1. A throwaway key pair (`tauri signer generate`). The app built twice, `0.0.1` and `0.0.2`, under a different name and identifier from the real app (so the real app and its data are untouched), with `createUpdaterArtifacts`, `APPLE_SIGNING_IDENTITY=-` and `--bundles app,dmg`, through a `--config` override pointing the endpoint at `http://127.0.0.1:8765/latest.json` (`dangerousInsecureTransportProtocol`; production builds enforce TLS). The spike's Rust (the updater plugin, and a startup routine that checks, installs and restarts, logging each step) is the local-only branch `spike/desktop-updater`, never to be merged: the real commands are designed above.
+2. The `0.0.1` `.dmg` was given a quarantine attribute as a browser download would, mounted, copied out with `ditto` (the attribute passed to the app, as for a player), and cleared with `xattr -dr com.apple.quarantine` as the README tells players.
+3. A small Node server served a hand-written `latest.json` and the `0.0.2` `.app.tar.gz`, and logged what the app requested; a placeholder page wrote a value to localStorage and reported it back.
+
+### Phase 0 result (2026-11-29)
+
+Tauri 2.12.7, `tauri-plugin-updater` 2.14.1, macOS 27.2 on Apple silicon, bundles ad-hoc signed exactly as the release pipeline does.
+
+| Case | Result |
+|---|---|
+| `0.0.1` in `/Applications`, quarantine cleared by hand, updater run at startup | Checked, downloaded, verified, replaced itself and restarted as `0.0.2`, with no prompt of any kind. |
+| The bundle it left | No `com.apple.quarantine` anywhere in it. `codesign --verify --deep --strict` passes; still ad-hoc; the code hash is the new build's. Only `com.apple.provenance` is present, which macOS adds to everything and Gatekeeper does not act on. (`spctl --assess` says "rejected", as for every non-notarized app; that matters only for a quarantined one.) |
+| Plans | The webview's localStorage value written by `0.0.1` was read back by `0.0.2` (same identifier, same data folder). |
+| `0.0.1` in `~/Applications` | Same result. |
+| `0.0.1` running from the mounted `.dmg` | Download completed, then `ReadOnlyFilesystem`; nothing replaced, the app still `0.0.1`. |
+| A bundle changed by one byte, with the original signature | Refused with `Minisign(InvalidSignature)` after the download; the app untouched. |
+
+What this settles: the macOS half works with no Apple account, and an update leaves a bundle that Gatekeeper has no reason to stop. It also showed that the plugin handles a root-owned `/Applications` itself (read in its source: an administrator-password dialog with a backup and restore), which changed the install-location design above.
+
+Not tested, and to check in Phase 3 or on the named machine:
+
+- The real GitHub endpoint, asset names and TLS (the spike used loopback HTTP; the plugin's HTTP client is the same one, and it adds no quarantine, so none is expected).
+- An app run by "Open Anyway" from Downloads, which macOS translocates to a read-only copy; expected to fail like the `.dmg` case, caught by the `AppTranslocation` path check. Testing it shows the Gatekeeper dialog first.
+- The administrator-password fallback itself (needs a root-owned install; read in the source only).
+- Linux (AppImage replacement) and Windows (MSI, UAC).
 
 ### Phase 1 — pipeline
 
@@ -119,12 +134,12 @@ Release `N+1` is the first that contains the updater, and it is the first releas
 ## Open questions
 
 - **Key custody.** Environment-scoped secret, or an offline key with signing done by hand per release? The first is automatic and the second is safer; this design assumes the first and a protected `release` environment. The maintainer decides.
-- **Windows elevation.** Unverified. Needs a Windows machine; Windows and Linux can ship after macOS if the spike goes well.
+- **Windows elevation and Linux.** Unverified. Need a Windows machine and a Linux one; they can ship after macOS, which the spike cleared.
 - **Updates on a pre-release channel** (so the author can test a build on their own machine before a release). Not designed: no pre-release has installers today.
 
 ## Alternatives considered
 
-- **Apple Developer ID and notarization (about USD 99 a year).** Removes the first-install warning as well, and is the fallback if Phase 0 fails. The design does not change: replace `APPLE_SIGNING_IDENTITY=-` with the identity and add the notarization secrets; the updater and its minisign key stay.
+- **Apple Developer ID and notarization (about USD 99 a year).** Removes the first-install warning as well, and is the fallback if a later check shows the macOS update triggering Gatekeeper after all (the spike showed it does not). The design does not change: replace `APPLE_SIGNING_IDENTITY=-` with the identity and add the notarization secrets; the updater and its minisign key stay.
 - **Load the hosted site in the app instead of bundling it.** The planner would update itself for free, but the app would need the network, give remote content the app's IPC and bridge, and still need the shell updated for Rust changes. Rejected.
 - **A package manager (Homebrew cask, winget, a Linux repository).** Each is a per-platform distribution project with its own acceptance rules. Not pursued.
 
