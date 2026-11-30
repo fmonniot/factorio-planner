@@ -21,3 +21,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 time = { version = "0.3", features = ["formatting"] }
+
+[dev-dependencies]
+# The tests parse dates; the app itself only formats them.
+time = { version = "0.3", features = ["parsing"] }

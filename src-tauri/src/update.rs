@@ -150,13 +150,17 @@ pub(crate) async fn check_for_update(app: AppHandle) -> Checked {
     }
     .await;
     let updates = app.state::<Updates>();
-    let reduced = found.map(|found| {
-        let info = found.as_ref().map(UpdateInfo::of);
-        if let Ok(mut slot) = updates.found.lock() {
-            *slot = found;
-        }
-        info
-    });
+    // The slot holds what the latest check found, so a failed check empties it: `install_update` never installs an update
+    // that the page was last told nothing about. While an install runs the slot is left alone, since the page is showing it.
+    let (reduced, stored) = match found {
+        Ok(found) => (Ok(found.as_ref().map(UpdateInfo::of)), found),
+        Err(cause) => (Err(cause), None),
+    };
+    if !updates.installing.load(Ordering::Acquire)
+        && let Ok(mut slot) = updates.found.lock()
+    {
+        *slot = stored;
+    }
     if let Err(cause) = &reduced {
         eprintln!("the update check failed: {cause}");
     }
@@ -223,17 +227,19 @@ const MOVE_APP: &str = if cfg!(target_os = "macos") {
 /// The sentence and the details for an update that failed, `exe` being the running app's path when it is known.
 fn install_failure(err: &Error, exe: Option<&Path>) -> Failure {
     let cause = Some(err.to_string());
+    // A download that failed says so wherever the app runs from; the location explains only a failed replacement.
+    if matches!(err, Error::Network(_) | Error::Reqwest(_)) {
+        return Failure::new(
+            "The update could not be downloaded. Check your connection, then try again.",
+            cause,
+        );
+    }
     let read_only =
         matches!(err, Error::Io(io) if io.kind() == std::io::ErrorKind::ReadOnlyFilesystem);
     if read_only || exe.is_some_and(runs_from_read_only_place) {
-        return Failure::new(MOVE_APP, cause);
-    }
-    match err {
-        Error::Network(_) | Error::Reqwest(_) => Failure::new(
-            "The update could not be downloaded. Check your connection, then try again.",
-            cause,
-        ),
-        _ => Failure::new("The update could not be installed.", cause),
+        Failure::new(MOVE_APP, cause)
+    } else {
+        Failure::new("The update could not be installed.", cause)
     }
 }
 
@@ -339,6 +345,13 @@ mod tests {
         let from_dmg =
             PathBuf::from("/Volumes/Factorio Planner/Factorio Planner.app/Contents/MacOS/app");
         assert_eq!(install_failure(&other, Some(&from_dmg)).message, MOVE_APP);
+        // A dropped connection is not about where the app is.
+        let dropped = Error::Network("connection reset".into());
+        assert!(
+            install_failure(&dropped, Some(&from_dmg))
+                .message
+                .contains("downloaded")
+        );
     }
 
     #[test]
