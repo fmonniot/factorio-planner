@@ -1,0 +1,134 @@
+# Desktop auto-update
+
+Status: Future
+
+A player who installed the desktop app learns of a new version only by visiting the releases page, then downloads an installer and, on macOS, goes through Gatekeeper again (`xattr -dr com.apple.quarantine …`). Releases come every few days, so most players run an old build. This initiative makes the app update itself with one click, macOS first, Linux and Windows as far as the same mechanism carries them.
+
+## Decision in one paragraph
+
+Use Tauri's updater plugin. Releases carry a minisign-signed update bundle per platform and a static `latest.json` manifest, both attached to the GitHub release by the pipeline that already attaches the installers. The app checks only when the planner asks it to, shows a quiet "update available" entry, and on one click downloads, verifies, installs and restarts. The page gets two app commands (`check_for_update`, `install_update`) and no updater permission, so it can never point the updater at another URL. No Apple account is needed: the updater's trust root is its own key pair, and a bundle the app downloads itself never carries the quarantine mark that makes Gatekeeper warn.
+
+## What exists today
+
+- `src-tauri/` is a Tauri 2 app (`tauri` 2.12) with one app command, `save_plan_file`, behind the window's one permission ([spec/tech-stack.md](../../spec/tech-stack.md#desktop-wrapper-tauri)). The planner's site is bundled into the app, so a site change is also an app release.
+- `release-viewer.yml`'s `desktop` job builds one installer per platform on release (`.AppImage` Linux x86-64, `.dmg` macOS arm64, `.msi` Windows x86-64), stamps the tag's version through `--config`, and uploads with `gh release upload`. macOS is ad-hoc signed (`APPLE_SIGNING_IDENTITY=-`); nothing is notarized.
+- Sizes of 0.21.0: 25 MB (macOS, Windows), 104 MB (Linux). Four releases in four days at the time of writing. Whole-bundle updates are affordable; see [Not in this initiative](#not-in-this-initiative) for the cheaper alternative.
+- The repository is public, so release assets download without a token.
+
+## How the updater works, and what it does not fix
+
+The updater has its own trust chain, separate from the operating system's:
+
+1. A key pair made once with `tauri signer generate`. The public key is in `tauri.conf.json` (`plugins.updater.pubkey`); the private key signs each update bundle at build time (`TAURI_SIGNING_PRIVATE_KEY`).
+2. `bundle.createUpdaterArtifacts: true` makes the build emit, next to the installers: `Factorio Planner.app.tar.gz` + `.sig` (macOS), the `.AppImage` + `.sig` (Linux), the `.msi` + `.sig` (Windows).
+3. The app fetches a manifest, compares versions, downloads the bundle for its platform, checks the signature against the embedded public key, and replaces itself.
+
+What this buys on macOS: the update never goes through a browser, so the new bundle has no `com.apple.quarantine` attribute and Gatekeeper has nothing to assess. The first install still needs the existing one-time workaround; every update after it needs none. **This is the assumption the whole macOS story rests on, and the Tauri documentation is silent on it** (Apple signing, ad-hoc signatures, quarantine and non-writable install locations are not discussed), so [Phase 0](#phase-0--spike-on-a-real-mac) tests it before anything else is built.
+
+What it does not fix: the first install, and the Windows and Linux warnings on first launch. Those need a paid certificate and are a separate decision (see [Alternatives](#alternatives-considered)).
+
+## Design
+
+### Trust and keys
+
+- One key pair, generated once by the maintainer. The public key goes in `tauri.conf.json`. The private key and its password become the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, available only to the `desktop` job and, preferably, behind a GitHub environment (`release`) so a workflow on a branch cannot read them.
+- **Losing the private key strands every installed copy**: it can no longer be updated, and its owners must reinstall by hand. Back it up outside GitHub (password manager) before the first signed release. Tauri has no key rotation, so a leaked key is the same event: the public key inside installed apps cannot be replaced by an update, so everyone reinstalls by hand. Treat the key as the one thing in this repository that cannot be re-created.
+- Because there is no Apple or Microsoft signature to fall back on, this key *is* the security of the update channel. An attacker needs both the key and the ability to upload a release asset to replace what the app runs; keep the key out of PR workflows.
+
+### Pipeline (`release-viewer.yml`)
+
+- `desktop` job: add `createUpdaterArtifacts: true` to `tauri.conf.json`, pass the two signing secrets, and upload the update bundles with the installers. On macOS the build must also produce the `.app` target (`--bundles app,dmg`), because the updater bundle is the tarred `.app`. Asset names follow the existing pattern: `factorio-planner_<version>_macos-arm64.app.tar.gz`, `…_linux-x86_64.AppImage` (the installer is the update), `…_windows-x86_64.msi`, each with a `.sig`.
+- New `manifest` job, `needs: desktop`, runs only when all three platforms succeeded (the matrix is `fail-fast: false`, and the updater rejects a manifest with an incomplete platform entry). It downloads the three `.sig` files, runs `scripts/build-update-manifest.mjs`, and uploads `latest.json` **last**:
+
+  ```json
+  {
+    "version": "0.22.0",
+    "notes": "…the release body…",
+    "pub_date": "2026-12-01T10:00:00Z",
+    "platforms": {
+      "darwin-aarch64": { "signature": "<.sig content>", "url": "https://github.com/fmonniot/factorio-planner/releases/download/v0.22.0/factorio-planner_0.22.0_macos-arm64.app.tar.gz" },
+      "linux-x86_64":   { "signature": "…", "url": "…/factorio-planner_0.22.0_linux-x86_64.AppImage" },
+      "windows-x86_64": { "signature": "…", "url": "…/factorio-planner_0.22.0_windows-x86_64.msi" }
+    }
+  }
+  ```
+
+  The URLs name the tag, never `latest`, so an old manifest keeps pointing at its own assets. The script is pure (sigs and release data in, JSON out) and gets a test in `scripts/__tests__/`.
+- Endpoint: `https://github.com/fmonniot/factorio-planner/releases/latest/download/latest.json`. GitHub's "latest" skips pre-releases and drafts, which matches the installer rule (pre-releases get no installers, so they must not be offered).
+- Window of absence: a release becomes "latest" the moment it is published, before the `manifest` job has uploaded its `latest.json`, so for the few minutes the build takes the endpoint answers 404. The app treats any failed check as "no update" and tries again at its next check, so this costs nothing. Hosting the manifest on GitHub Pages would avoid it but ties the update to the Pages deploy; not worth it.
+- The desktop job's `if` (no pre-releases) and `workflow_dispatch` re-attach path stay as they are; the manifest job gets the same guard.
+
+### The app (`src-tauri/`)
+
+- Add `tauri-plugin-updater` (desktop targets only) and, for the restart, `app.restart()` from Tauri itself, so no `tauri-plugin-process` is needed. Add `plugins.updater` to `tauri.conf.json`: `pubkey`, `endpoints` (one), and on Windows `installMode: "passive"` (the default).
+- Two commands, declared in `build.rs`'s app manifest like `save_plan_file`:
+  - `check_for_update() -> Option<UpdateInfo>` where `UpdateInfo` is `{ version, notes, date }`. It asks the updater, and keeps the found `Update` in managed state (`Mutex<Option<Update>>`). Any error (offline, 404, bad manifest) comes back as `Ok(None)` plus a line on stderr: a failed check is never an error the player sees. A manual check is the exception and needs to tell "up to date" from "could not check", so the command returns `Checked::{UpToDate, Available(info), Failed(text)}` and the page decides how loud to be.
+  - `install_update(on_progress: Channel<Progress>) -> Result<(), String>` downloads and installs the stored update, streaming `{ downloaded, total }`, then restarts the app. It takes no URL and no version from the page: it installs only what `check_for_update` found. On Windows the installer ends the process itself; that is expected.
+- The capability file gains `allow-check-for-update` and `allow-install-update` and nothing from `updater:*`, so the page cannot call the plugin's own commands, change an endpoint or install anything but what the app found. The CSP stays as is: the app loads no remote content, the Rust side does the network.
+- **Debug-only endpoint override.** In debug builds `FACTORIO_PLANNER_UPDATE_URL` replaces the endpoint (the plugin's `updater_builder()` allows it, and only Rust code can use it), so the update path can be exercised against a local server without cutting a release. Release builds have no override.
+- Install location. The app cannot replace itself where it cannot write (macOS: app translocation after running straight from the `.dmg` or Downloads, or a root-owned `/Applications`; Linux: an AppImage in a read-only place). Before installing, the command resolves the bundle path and fails early with a sentence that names the fix ("Move Factorio Planner to the Applications folder, then reopen it"), not the OS error. The Phase 0 spike decides which cases actually fail.
+
+### The planner (`src/`)
+
+- `src/desktop/updates.ts` (next to `src/viewer/desktop.ts`, same pattern: only active when `readDesktopHost()` is defined; `invoke` imported on demand so a browser never loads it; results parsed with Zod). A small store holds `idle | checking | available(info) | installing(progress) | upToDate | failed`.
+- **When it checks.** Once, a few seconds after launch, and then every 24 hours while the app stays open. Never in a browser. The check lives in the page, so turning it off is a page setting and no network request happens when it is off.
+- **Setting.** "Check for updates automatically", on by default, in the workspace menu with a plain explanation: the check asks github.com for the current version number and sends nothing else. README's viewer section says "nothing leaves your computer"; that sentence stays true for the viewer and needs this sentence beside it for the app.
+- **Surface.** In the workspace menu, desktop app only: "Check for updates…" always, and when one is waiting the item reads "Update to 0.22.0…" with a dot on the menu button. Choosing it opens a small dialog: the version, the first lines of the release notes and a link to the full notes on GitHub, **Update and restart** and **Later**. During the install the dialog shows the download progress and cannot be dismissed; nothing interrupts a player who is working, and the app never restarts without the click.
+- **Plans survive.** Plans live in the webview's localStorage and IndexedDB under the app identifier, which an update does not change, so they carry over; Phase 0 confirms it. The page saves continuously, but the dialog still says plain: "Your plans are kept."
+- Copy: short plain sentences, nothing the layout already says, no colon or semicolon chains.
+
+### Platforms
+
+| Platform | Updates by | Works the same? | Caveats |
+|---|---|---|---|
+| macOS arm64 | Replacing the `.app` from the `.app.tar.gz` | Goal | Ad-hoc signature only; relies on no quarantine on the new bundle (Phase 0). Running from the `.dmg` or from Downloads cannot update. |
+| Linux x86-64 | Replacing the `.AppImage` file in place (the file the app was started from) | Yes, by the same code | The file's folder must be writable. Not an option for a `.deb`/`.rpm` (none are built). 104 MB per update. |
+| Windows x86-64 | Running the new `.msi` through the installer (`passive` mode); the installer closes the app and the app restarts | Mostly | A per-machine MSI needs elevation, so a UAC prompt is likely and the update is not silent (the docs are silent on this; Phase 0 or a Windows machine confirms). The no-prompt route is a per-user NSIS installer (`installMode: currentUser`), which is a different installer than today's `.msi`: switching leaves MSI users with two uninstall entries, so it is a separate decision and not part of v1. |
+
+Intel macOS and Windows/Linux arm64 have no installers today, so they have no manifest entry and no update. Adding an installer means adding its manifest entry.
+
+## Phases
+
+### Phase 0 — spike on a real Mac
+
+No pipeline, no UI: prove the mechanism on the exact configuration the project ships (ad-hoc signed, no notarization), in a scratch branch.
+
+1. Generate a throwaway key pair. Build the app twice, `0.0.1` and `0.0.2`, with `createUpdaterArtifacts`, the key and a config override pointing the endpoint at `http://127.0.0.1:<port>/latest.json` (`dangerousInsecureTransportProtocol`; production builds enforce TLS).
+2. Download the `0.0.1` `.dmg` **through a browser** so it is quarantined, install it as a player would, remove the quarantine from the app once with `xattr`, and launch it.
+3. Serve a hand-written `latest.json` and the `0.0.2` bundle from a local server and drive the update.
+4. Record, for each of `/Applications`, `~/Applications` and running from the mounted `.dmg`:
+   - Does the update apply, and does the relaunched app run with no Gatekeeper prompt?
+   - `xattr -l` on the new bundle: is `com.apple.quarantine` absent?
+   - `codesign -dv` on the new bundle: still a valid ad-hoc signature?
+   - Do plans in localStorage and IndexedDB survive?
+   - What exactly happens when the location is not writable (error text, partial state)?
+5. Pass criteria: the update applies from `/Applications` and `~/Applications` with no prompt, no quarantine mark, and plans intact. If a prompt appears or the bundle is quarantined, the macOS half of this initiative needs an Apple Developer account (see Alternatives) and the rest waits on that decision.
+
+### Phase 1 — pipeline
+
+Key pair and secrets, `createUpdaterArtifacts`, the macOS `app` bundle, signature upload, `scripts/build-update-manifest.mjs` with its test, the `manifest` job. Nothing in the app uses the manifest yet, so it ships safely: release `N` carries `latest.json`. Update [spec/tech-stack.md](../../spec/tech-stack.md) (Installers) and the header comment of `release-viewer.yml`.
+
+### Phase 2 — the app and the planner
+
+The updater plugin and the two commands (with Rust unit tests for the bundle-location check and the `Checked` mapping), the capability, `src/desktop/updates.ts`, the menu entry and dialog, the setting. Playwright specs run the planner with a stub of the app (`window.__FACTORIO_PLANNER_DESKTOP__` plus a fake `invoke`) and cover: no check in a browser, check on launch, the dot and the dialog, install progress, failure wording, the setting turning the check off. The native half is covered by the debug endpoint override and a manual run, since no test drives the window. Update [spec/ui.md](../../spec/ui.md), [spec/tech-stack.md](../../spec/tech-stack.md), README "Desktop app" and the capability description.
+
+### Phase 3 — first updatable release
+
+Release `N+1` is the first that contains the updater, and it is the first release that players must still install by hand; the README says so. Release `N+2` is the first that proves the whole chain on a real GitHub release (the debug override cannot test the real endpoint, the real signature or the real asset names), so cut it soon after, and install `N+1` and update to `N+2` on a Mac, before telling anyone the feature works. Remove the "download again and run `xattr`" paragraph from README's Desktop app section only once that has been seen to work; the first-install instructions stay.
+
+## Open questions
+
+- **Key custody.** Environment-scoped secret, or an offline key with signing done by hand per release? The first is automatic and the second is safer; this design assumes the first and a protected `release` environment. The maintainer decides.
+- **Windows elevation.** Unverified. Needs a Windows machine; Windows and Linux can ship after macOS if the spike goes well.
+- **Updates on a pre-release channel** (so the author can test a build on their own machine before a release). Not designed: no pre-release has installers today.
+
+## Alternatives considered
+
+- **Apple Developer ID and notarization (about USD 99 a year).** Removes the first-install warning as well, and is the fallback if Phase 0 fails. The design does not change: replace `APPLE_SIGNING_IDENTITY=-` with the identity and add the notarization secrets; the updater and its minisign key stay.
+- **Load the hosted site in the app instead of bundling it.** The planner would update itself for free, but the app would need the network, give remote content the app's IPC and bridge, and still need the shell updated for Rust changes. Rejected.
+- **A package manager (Homebrew cask, winget, a Linux repository).** Each is a per-platform distribution project with its own acceptance rules. Not pursued.
+
+## Not in this initiative
+
+- **Updating only the site's files** (download the `dist-desktop` folder, verify it and serve it from the app's data folder; replace the app only when the Rust side changed). Most releases change only the site, so this would shrink most updates from 25–104 MB to a few, and would make updates instant on every platform. It is real work (a custom asset source, its own signature check, a compatibility check between a downloaded site and the installed Rust side) and it only pays once the plain updater works. Revisit if the update size is a complaint.
+- Delta updates, a rollback button, release-notes-in-app beyond the dialog's first lines.

@@ -23,6 +23,7 @@ For timeless reference docs (system-as-it-is), see [../spec/](../spec/).
 |-----------------------------|----------|--------------------------------------------------------|
 | Backlog                     | —        | [backlog.md](backlog.md)                               |
 | Surplus-aware objective     | Future   | [surplus-aware-objective/](surplus-aware-objective/plan.md) |
+| Desktop auto-update         | Future   | [desktop-auto-update/](desktop-auto-update/plan.md)    |
 | Plans first: the plan is the only thing the player picks | Shipped | [archive/plans-first/](archive/plans-first/plan.md) |
 | One Factory overview: graph, matrix, power and areas | Shipped | [archive/factory-overview/](archive/factory-overview/plan.md) |
 | Test suite speed and flakes | Shipped | [archive/test-suite-speed/](archive/test-suite-speed/plan.md) |
