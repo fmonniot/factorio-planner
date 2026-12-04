@@ -21,7 +21,7 @@
     "test:e2e:dev": "E2E_SERVER=dev playwright test"
   },
   "dependencies": {
-    "@tauri-apps/api": "~2.12.5",
+    "@tauri-apps/api": "~2.13.0",
     "javascript-lp-solver": "^1.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
