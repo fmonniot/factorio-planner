@@ -522,10 +522,11 @@ export function keepIdleWarning<R extends { warnings: SolverWarning[] }>(before:
 /**
  * Solve `constraints` / `variables` for `optimize` (minimised); javascript-lp-solver does not modify them. A result
  * with `bounded: false` is an arbitrary vertex; only the `__obj__` / `__s2` objectives (the only ones with a negative
- * coefficient, the absorber reward) can be unbounded.
+ * coefficient, the absorber reward) can be unbounded. `precision` is the solver's pivot and rounding precision (its default, 1e-8,
+ * when absent).
  */
-export function runLP(optimize: string, constraints: LPConstraints, variables: LPVariables): SolveResult {
-  return solver.Solve({ optimize, opType: 'min', constraints, variables }) as SolveResult
+export function runLP(optimize: string, constraints: LPConstraints, variables: LPVariables, precision?: number): SolveResult {
+  return solver.Solve({ optimize, opType: 'min', constraints, variables }, precision) as SolveResult
 }
 
 /**

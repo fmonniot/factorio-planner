@@ -97,6 +97,13 @@ const STAGE_ABS = 1e-7
 const STAGE_REL = 1e-7
 /** Objective cost per unit sent to another area: 100 times the pivot precision, so it decides only ties. */
 const SHIP_COST = 1e-6
+/**
+ * Pivot precision of an area LP that has a pair item. The pair tie `receiverTieUnit` costs 1e-8 and less (2e-9 with 5 areas), at or
+ * below the default precision of 1e-8, so a solver that stops on reduced costs under the precision (javascript-lp-solver 1.2.0 prices
+ * with Devex and does) leaves the routes at an arbitrary vertex instead of the north-west corner. Values it returns are then rounded to
+ * 1e-10, finer than the 1e-8 the tolerances here assume.
+ */
+const PAIR_PRECISION = 1e-10
 /** Extra shipping cost per area of rank: the higher an area is in the table, the cheaper it is to send from. */
 const RANK_STEP = 0.1
 /** Dedicated imports above this are reported as `area-shortfall` (same as a goal shortfall). */
@@ -685,6 +692,7 @@ function solveAreaLPOnce(
     }
   }
 
+  const precision = areaItems.some(s => s.pairs) ? PAIR_PRECISION : undefined
   // `local` bounds the dedicated imports in total.
   const run = (optimize: string, local?: number): SolveResult => {
     const cs = structuredClone(constraints)
@@ -693,7 +701,7 @@ function solveAreaLPOnce(
       cs.local = { max: local }
       for (const p of penalised) vs[p.name].local = 1
     }
-    return runLP(optimize, cs, vs)
+    return runLP(optimize, cs, vs, precision)
   }
   const finish = (result: SolveResult, model: LPModel): AreaLPResult => {
     const lp = readLPResult(result, model, system.recipes, pinnedRates, result.feasible === true)
