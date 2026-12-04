@@ -452,7 +452,7 @@ The ties are scaled by the number of areas, `n = max(2, lowest touching rank + 1
 
 The shipping cost is a tie-break only: it decides among equal run costs (or differences below about 1e-6 runs per unit), so local production wins ties and, among senders, the area higher in the table does. It is on units *sent*, not on runs, so a row cannot be over-run to manufacture "other supply" for an area that has its own row. A separate third LP that minimised shipping after runs was rejected: any tolerance on the runs lets it buy less shipping with tolerance-sized extra runs, and a row that should be at 0 would run at about 1e-6 and show one building. Bounding `Σ din` alone (not the combined stage-1 value) keeps `BIG_M·s` out of the bound, which would otherwise let `din` drift by about `1e-7·BIG_M·s`; slack is re-optimised in stage 2 with the plain trade-off. The two passes of connected supply are those of `solveBlock`, each with this LP, including the pass-2 residual gate (`surplusTolerance` of the item's gross flow over the columns in pass 1).
 
-**Tolerances.** javascript-lp-solver 1.0.3 pivots with a precision of 1e-8 and rounds every returned value to the nearest 1e-8, so a bound built from returned values can be off by about 1e-8 per non-zero term:
+**Tolerances.** javascript-lp-solver pivots with a precision of 1e-8 and rounds every returned value to the nearest 1e-8, so a bound built from returned values can be off by about 1e-8 per non-zero term:
 
 | Constant | Value | Why |
 |---|---|---|
@@ -462,6 +462,7 @@ The shipping cost is a tie-break only: it decides among equal run costs (or diff
 | `SHIP_COST` | `1e-6` | 100 times the pivot precision |
 | `RANK_STEP` | `0.1` | Root versus the next area differs by 1e-7 per unit; with 50 areas the weight is at most 6e-6 per unit, so a byproduct consumer (bonus 0.01 per run) still absorbs a cross-area surplus of up to about 1,600 units per run |
 | `AREA_SHORTFALL_TOLERANCE` | `1e-4` | Same as a goal shortfall; well above any `din` that `STAGE_ABS` can create |
+| `PAIR_PRECISION` | `1e-10` | Pivot precision of an area LP that has a pair item. The pair tie is 1e-8 and less (2e-9 with 5 areas), at or below the default precision, and a solver that prices with Devex (javascript-lp-solver 1.2.0) stops on reduced costs under the precision, leaving the routes at an arbitrary vertex instead of the north-west corner. Only these LPs use it; every other solve keeps the default 1e-8, which the other rows assume |
 
 The values held up in the scenario tests ([src/solver/areas.test.ts](../src/solver/areas.test.ts)), including goal rates from 0.001 to 5 million times scenario 1, so none was adjusted from the design. With imports so large that the objective is around 1e8 the library may stop at a vertex before the tie-breaks act, so root-first is then best effort.
 
