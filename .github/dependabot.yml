@@ -30,6 +30,10 @@ updates:
         patterns:
           - "tailwindcss"
           - "@tailwindcss/*"
+      # `tauri build` refuses an npm package and a `tauri` crate that differ in major or minor version.
+      tauri:
+        patterns:
+          - "@tauri-apps/*"
   - package-ecosystem: "cargo"
     directory: "/bridge" # The in-game viewer's bridge workspace
     schedule:
@@ -40,6 +44,14 @@ updates:
     schedule:
       interval: "weekly"
       day: friday
+    groups:
+      # The tauri crates move together (a new `tauri` needs the matching tauri-utils, plugins and runtime).
+      tauri:
+        patterns:
+          - "tauri"
+          - "tauri-*"
+          - "wry"
+          - "tao"
   - package-ecosystem: "github-actions"
     directory: "/" # Workflows live in .github/workflows
     schedule:
