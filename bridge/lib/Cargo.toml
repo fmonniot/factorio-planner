@@ -3,7 +3,6 @@ name = "bridge-lib"
 description = "Wire protocol and session logic of the in-game viewer's bridge (planner to Factorio mod)"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]

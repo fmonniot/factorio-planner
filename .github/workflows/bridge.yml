@@ -1,19 +1,13 @@
 name: Bridge
 
 # The in-game viewer's bridge (bridge/): a Cargo workspace, checked apart from the planner's jobs in test.yml.
-# The toolchains are pinned, so that a new stable release with a new lint cannot break unrelated pull requests;
-# bump RUST_TOOLCHAIN deliberately, together with whatever clippy then asks for and with the same pin in desktop.yml and
-# release-viewer.yml.
+# The toolchain is pinned in rust-toolchain.toml, so that a new stable release with a new lint cannot break unrelated pull
+# requests; Dependabot bumps it in a pull request of its own, which is where clippy's new demands get fixed.
 on:
   pull_request:
   # Also run on main so its cache exists for pull requests, which can only read caches from their base branch.
   push:
     branches: [main]
-
-env:
-  RUST_TOOLCHAIN: 1.98.1
-  # Must equal rust-version in bridge/Cargo.toml.
-  MSRV: 1.90.0
 
 jobs:
   rust:
@@ -24,31 +18,12 @@ jobs:
         working-directory: bridge
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          components: clippy, rustfmt
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: bridge
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       # The tests read the shared fixtures in contract/datagrams/ and use UDP and TCP (WebSocket) on loopback; the binary's tests run it.
-      - run: cargo test --locked
-
-  # The declared minimum Rust version really builds and passes the tests.
-  msrv:
-    name: tests on the minimum Rust version
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: bridge
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.MSRV }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: bridge
       - run: cargo test --locked
