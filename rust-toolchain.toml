@@ -3,6 +3,6 @@
 # clippy with the new version. Cargo also limits its dependency resolution to this version when no manifest declares a
 # `rust-version`, so a crate that needs a newer Rust waits for that pull request.
 [toolchain]
-channel = "1.98.1"
+channel = "1.100.1"
 profile = "minimal"
 components = ["clippy", "rustfmt"]
