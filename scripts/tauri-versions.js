@@ -3,7 +3,7 @@
  *
  * `tauri build` refuses to run when the npm packages (@tauri-apps/api, @tauri-apps/cli) and the `tauri` crate differ in
  * major or minor version. Dependabot updates the two ecosystems in separate pull requests, and the crate can lag behind
- * (a new `tauri` may need a newer Rust than src-tauri/Cargo.toml's rust-version, so Cargo keeps the old one), so the
+ * (a new `tauri` may need a newer Rust than rust-toolchain.toml pins, so Cargo keeps the old one), so the
  * mismatch only showed when a release built the installers. This is the same comparison, over the two lockfiles, so the
  * unit tests (scripts/__tests__/tauri-versions.test.js, which reads the real lockfiles) fail the pull request instead.
  * Pure: the lockfiles' text goes in, the problems come out.
@@ -48,7 +48,7 @@ export function tauriVersionProblems(cargoLock, packageLock) {
       problems.push(
         `${name} ${npm} and the tauri crate ${crate} differ in major or minor version; ` +
           `\`tauri build\` refuses that. Update the lagging side (a crate that needs a newer Rust than ` +
-          `src-tauri/Cargo.toml's rust-version stays behind: raise it, with MSRV in desktop.yml).`,
+          `rust-toolchain.toml's channel stays behind: merge Dependabot's toolchain update, or raise it).`,
       )
     }
   }

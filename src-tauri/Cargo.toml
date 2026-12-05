@@ -3,7 +3,6 @@ name = "factorio-planner-desktop"
 version = "0.1.0"
 description = "Desktop wrapper for the Factorio Planner"
 edition = "2024"
-rust-version = "1.94"
 publish = false
 
 [lib]

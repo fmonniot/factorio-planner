@@ -52,6 +52,11 @@ updates:
           - "tauri-*"
           - "wry"
           - "tao"
+  - package-ecosystem: "rust-toolchain"
+    directory: "/" # rust-toolchain.toml: the one Rust version every Rust job and a checkout use
+    schedule:
+      interval: "weekly"
+      day: friday
   - package-ecosystem: "github-actions"
     directory: "/" # Workflows live in .github/workflows
     schedule:
