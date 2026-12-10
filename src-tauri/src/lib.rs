@@ -295,4 +295,16 @@ mod tests {
         let err = write_plan(&path, "x").expect_err("directory is missing");
         assert!(err.contains(&path.display().to_string()), "{err}");
     }
+
+    /// Tauri's own drag-and-drop handler takes the webview's drag events to report file drops, and the page's HTML5 drag and
+    /// drop (reordering tabs, products, rows and served-order lines) then never sees a drop.
+    #[test]
+    fn the_window_leaves_drag_and_drop_to_the_page() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("tauri.conf.json parses");
+        assert_eq!(
+            conf["app"]["windows"][0]["dragDropEnabled"],
+            serde_json::Value::Bool(false)
+        );
+    }
 }
