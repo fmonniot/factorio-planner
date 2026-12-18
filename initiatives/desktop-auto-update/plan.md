@@ -152,7 +152,7 @@ As built, against the design above:
 
 ### Phase 3 — first updatable release
 
-Release `N+1` is the first that contains the updater, and it is the first release that players must still install by hand; the README says so. Release `N+2` is the first that proves the whole chain on a real GitHub release (the debug override cannot test the real endpoint, the real signature or the real asset names), so cut it soon after, and install `N+1` and update to `N+2` on a Mac, before telling anyone the feature works. Remove the "download again and run `xattr`" paragraph from README's Desktop app section only once that has been seen to work; the first-install instructions stay.
+Release `N+1` is the first that contains the updater, and it is the first release that players must still install by hand; the desktop app guide ([docs/desktop-app.md](../../docs/desktop-app.md)) says so. Release `N+2` is the first that proves the whole chain on a real GitHub release (the debug override cannot test the real endpoint, the real signature or the real asset names), so cut it soon after, and install `N+1` and update to `N+2` on a Mac, before telling anyone the feature works. Remove the "download again and run `xattr`" paragraph from README's Desktop app section only once that has been seen to work; the first-install instructions stay.
 
 ## Open questions
 

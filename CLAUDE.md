@@ -1,8 +1,9 @@
 # CLAUDE.md — Factorio Planner
 
 Conventions and quirks for agents working in this repository. This file holds
-rules; how the system works lives in [spec/](spec/), how to use and build it
-lives in [README.md](README.md).
+rules; how the system works lives in [spec/](spec/), how to use it lives in [README.md](README.md) and
+[docs/](docs/user-guide.md), and how to build and contribute lives in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -10,7 +11,7 @@ lives in [README.md](README.md).
 
 A browser-based production planner for Factorio 2.0, built Nullius-first but data-driven (Nullius and Seablock data sets are bundled). Given desired output rates, it solves the production chain — recipes, intermediates, raw inputs, machine counts, power — with a linear program. No backend; everything runs client-side.
 
-→ [spec/overview.md](spec/overview.md) for the product overview, [README.md](README.md#repository-map) for the repository map, [spec/tech-stack.md](spec/tech-stack.md) and `package.json` for libraries and versions.
+→ [spec/overview.md](spec/overview.md) for the product overview, [docs/dev/repository-map.md](docs/dev/repository-map.md) for the repository map, [spec/tech-stack.md](spec/tech-stack.md) and `package.json` for libraries and versions.
 
 **Quirks worth knowing:**
 - `vite.config.ts` and `vitest.config.ts` are **separate files**. The `test` key causes a TypeScript error in `UserConfigExport`, so test config lives exclusively in `vitest.config.ts`.
@@ -26,7 +27,7 @@ npm run dev        # start Vite dev server
 npm run build      # type-check + bundle; postbuild runs scripts/build-icons.mjs (WebP + PNG optimisation in dist/)
 npm run build:bundle # the same without the type-check (the CI e2e shards use it; the `build` job type-checks)
 npm run preview    # serve the production build
-npm run tauri dev  # desktop wrapper (src-tauri/) around the dev server; `npm run tauri build` makes the installer. Needs Rust; see README "Desktop app"
+npm run tauri dev  # desktop wrapper (src-tauri/) around the dev server; `npm run tauri build` makes the installer. Needs Rust; see [CONTRIBUTING.md](CONTRIBUTING.md#desktop-app)
 npm run lint       # ESLint
 npm run lint:docs  # broken relative links / repo paths in Markdown
 npm run data-info  # rewrite public/data/*/info.json from the game-data.json bundles after an export or patch
@@ -58,7 +59,7 @@ The in-game viewer mod's Lua tests are separate from `npm test`: run `mod/setup-
 
 CI (`.github/workflows/test.yml`) runs lint, doc-link check, unit, e2e and build on every pull request.
 
-To regenerate game data, follow [README.md — Exporting game data](README.md#exporting-game-data).
+To regenerate game data, follow [docs/dev/exporting-game-data.md](docs/dev/exporting-game-data.md).
 
 ---
 
@@ -105,7 +106,9 @@ Read these before making decisions that affect core behaviour:
 
 ## Documentation layout
 
-Two locations, two purposes. Follow these rules when adding or editing docs:
+Four locations, four purposes: `README.md` and `docs/` for players, `CONTRIBUTING.md` and `docs/dev/` for contributors, `spec/` for how the system works, `initiatives/` for work in flight. Follow these rules when adding or editing docs:
+
+0. **README and `docs/` are for players.** [README.md](README.md) is a short, friendly introduction and quick start for end users: no repository paths, no commands for contributors, no feature-by-feature reference. Detailed player-facing guides live in [docs/](docs/user-guide.md) (the [user guide](docs/user-guide.md), the [in-game viewer](docs/in-game-viewer.md) and the [desktop app](docs/desktop-app.md)). Write them in plain language, by task, and link to `spec/ui.md` for exhaustive detail rather than copying it. Contributor material (setup, tests, the [repository map](docs/dev/repository-map.md), the [game-data export recipe](docs/dev/exporting-game-data.md)) goes in [CONTRIBUTING.md](CONTRIBUTING.md) and `docs/dev/`, never in the README.
 
 1. **`spec/` is timeless.** Files there describe how the system currently works. No phase markers, no ticket numbers, no `[ ]/[~]/[x]` checklists. If a fact changes, the file changes; old behaviour is not preserved.
 
@@ -121,7 +124,7 @@ Two locations, two purposes. Follow these rules when adding or editing docs:
 
 5. **Update `initiatives/README.md` whenever a folder is added, archived, or its status changes.** The README is the only initiative index; nothing else should claim that role.
 
-6. **CLAUDE.md does not duplicate `spec/` or README.** It points to them for tech stack, data model, solver behaviour, repository layout and the export recipe — never restates them.
+6. **CLAUDE.md does not duplicate `spec/`, the README or CONTRIBUTING.** It points to them for tech stack, data model, solver behaviour, repository layout and the export recipe — never restates them.
 
 ---
 
@@ -133,9 +136,10 @@ After changing source files, update the relevant docs so that a new session can 
 |---|---|
 | Solver algorithm (`src/solver/`) | [spec/solver.md](spec/solver.md); [spec/test-synthetic.md](spec/test-synthetic.md) if expected synthetic-case values changed |
 | Data model (`src/data/schema.ts`, `types.ts`) | [spec/data-model.md](spec/data-model.md) |
-| UI behaviour or layout (`src/components/`) | [spec/ui.md](spec/ui.md); README "Using the planner" if user-visible |
-| File or directory added/removed/renamed | README [repository map](README.md#repository-map) |
-| Technology or tooling change | [spec/tech-stack.md](spec/tech-stack.md); Commands section in this file |
+| UI behaviour or layout (`src/components/`) | [spec/ui.md](spec/ui.md); [docs/user-guide.md](docs/user-guide.md) if it matters to a player; the README only if the quick start changes |
+| File or directory added/removed/renamed | [repository map](docs/dev/repository-map.md) |
+| Technology or tooling change | [spec/tech-stack.md](spec/tech-stack.md); Commands section in this file; [CONTRIBUTING.md](CONTRIBUTING.md) |
+| In-game viewer or desktop app setup, downloads or install steps | [docs/in-game-viewer.md](docs/in-game-viewer.md), [docs/desktop-app.md](docs/desktop-app.md) |
 | Backlog item done | Remove it from [initiatives/backlog.md](initiatives/backlog.md) (or update its `[~]` note) |
 | Initiative shipped | `git mv initiatives/<name> initiatives/archive/<name>`, fix in-folder paths, update [initiatives/README.md](initiatives/README.md) |
 | New synthetic case added | [spec/test-synthetic.md](spec/test-synthetic.md) |

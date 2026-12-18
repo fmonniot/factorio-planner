@@ -13,7 +13,7 @@ export const PROTOCOL_VERSION = 1
 /** The bridge's `--game-port` default: the port shown until a status says otherwise, or when the bridge predates `gamePort`. */
 export const DEFAULT_GAME_PORT = 34198
 
-/** The bridge address offered by default; the README and the bridge's `--help` give the same one. */
+/** The bridge address offered by default; the in-game viewer guide and the bridge's `--help` give the same one. */
 export const DEFAULT_BRIDGE_URL = 'ws://127.0.0.1:34199/'
 
 /** The largest snapshot the planner sends; the bridge refuses more with `too-large`. */

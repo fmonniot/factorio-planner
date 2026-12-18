@@ -15,7 +15,7 @@ and preprocessors have already run.
 
 A game-data bundle is a single JSON file. It is produced offline by
 `scripts/build-game-data.js` from the raw prototype dump that `factorio --dump-data`
-writes (see the README for the commands). The app loads it at runtime through
+writes (see [docs/dev/exporting-game-data.md](../docs/dev/exporting-game-data.md) for the commands). The app loads it at runtime through
 `parseGameData` / `loadGameDataFromJson` (`src/data/loader.ts`), which validate it
 against `GameDataSchema` and throw `GameDataLoadError` on failure.
 
@@ -486,7 +486,7 @@ Things to keep in mind when reading a bundle:
   default to empty and the horizon feature is hidden). `node
   scripts/build-game-data.js --patch-technologies` adds it to an existing bundle
   without re-exporting recipes or the other icons (it writes the cost and the
-  technology icons); see the README. A bundle may also have technologies without
+  technology icons); see [docs/dev/exporting-game-data.md](../docs/dev/exporting-game-data.md). A bundle may also have technologies without
   `cost` or icons; the tech tree then falls back to a letter placeholder and no
   cost line.
 - Approximate size of the committed Nullius bundle, for orientation only (it

@@ -284,7 +284,7 @@ export function ViewerTroubleshootDialog({ onClose }: { onClose: () => void }) {
           ))}
         </ol>
         <div className="flex items-center justify-between gap-3 px-5 pt-3.5 pb-4">
-          <span className="text-xs text-gray-400">Still stuck? The README lists browser causes.</span>
+          <span className="text-xs text-gray-400">Still stuck? The setup guide lists browser causes.</span>
           <button type="button" onClick={onClose} className="text-xs font-semibold px-3.5 py-1.5 rounded-md bg-blue-600 text-white hover:bg-blue-500">
             Done
           </button>

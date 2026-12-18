@@ -1,8 +1,8 @@
 # Solver Synthetic Test Cases
 
 Thirty recipe chains of increasing complexity. Cases 1–8 use recipes from the committed
-Nullius export (`public/data/nullius/game-data.json`; see the README section
-"Exporting game data" for how to regenerate it); case 9 uses the vanilla power
+Nullius export (`public/data/nullius/game-data.json`; see
+[docs/dev/exporting-game-data.md](../docs/dev/exporting-game-data.md) for how to regenerate it); case 9 uses the vanilla power
 recipes the exporter generates (`scripts/power.js`); case 10 uses vanilla smelting and fuel figures; cases 11 to 30 use plain made-up item ids.
 
 Cases 11 to 25 (made-up ids) are the exception to the Nullius ids: their recipes are only in the fixtures.
