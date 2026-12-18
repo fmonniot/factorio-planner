@@ -10,7 +10,7 @@ Using an AI coding agent? Point it at [CLAUDE.md](CLAUDE.md), which holds the co
 |---|---|
 | Understand what the product is and is not | [spec/overview.md](spec/overview.md) |
 | Understand the solver | [spec/solver.md](spec/solver.md) and the 30 worked cases in [spec/test-synthetic.md](spec/test-synthetic.md) |
-| Find the code for something | [Layout](#layout) below |
+| Find the code for something | [Layout](#layout) |
 | Know how a screen is meant to behave | [spec/ui.md](spec/ui.md) |
 | See the data formats | [spec/data-model.md](spec/data-model.md) |
 | Know why we chose a library or tool | [spec/tech-stack.md](spec/tech-stack.md) |
@@ -100,7 +100,7 @@ When you change behaviour, change the docs in the same pull request:
 | The solver | [spec/solver.md](spec/solver.md), and [spec/test-synthetic.md](spec/test-synthetic.md) if a case's value moved |
 | The data model (`src/data/schema.ts`) | [spec/data-model.md](spec/data-model.md) |
 | Something users see or click | [spec/ui.md](spec/ui.md), and [docs/user-guide.md](docs/user-guide.md) if it matters to a player |
-| A top-level directory | [Layout](#layout) below |
+| A top-level directory | [Layout](#layout) |
 | Tooling or technology | [spec/tech-stack.md](spec/tech-stack.md) and this page |
 | A backlog item | Remove it from [initiatives/backlog.md](initiatives/backlog.md) |
 
@@ -154,4 +154,4 @@ The self-update and release flow are described in [spec/tech-stack.md](spec/tech
 1. Branch from `main`.
 2. Make the change with tests and doc updates.
 3. Run `npm run lint`, `npm run lint:docs` and `npm run test:unit`, plus `npm run test:e2e` when you touched the UI.
-4. Open a pull request describing what changed and why. CI must be green before it can merge.
+4. Open a pull request describing what changed and why. CI runs lint, the doc-link check, unit and e2e tests and the build on every pull request.

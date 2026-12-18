@@ -38,9 +38,22 @@ The planner does the arithmetic. You choose goals and recipes; it solves the cha
 The first time you open the planner you land on the **plan library**, which is empty.
 
 1. Press **New plan** and pick a game: **Nullius** (listed first, and the best tested) or **Seablock**. The list shows each set's version. **Upload game data…** lets you use a JSON export of your own mod set instead; see [Exporting game data](dev/exporting-game-data.md).
-2. You get "Plan 1" for that game. Open it to start working.
+2. That creates "Plan 1" for the game and opens it.
 
 Later, the workspace menu (top right) has **New plan** and **All plans**, which returns to the library. **Import plan…** (library or menu) adds a plan file you exported before.
+
+**What each bundled set covers.** Nullius and Seablock do not carry the same data:
+
+| | Nullius | Seablock |
+|---|---|---|
+| Recipes, machines, modules, beacons | Yes | Yes |
+| Mining and offshore-pump recipes | Not yet | Yes |
+| Power generation (boilers, turbines, reactors, solar) | Not yet | Yes |
+| Burner fuel | No: burner rows keep an electric ⚡ draw | Yes |
+| Fluid temperatures | Not yet | Yes |
+| Technologies (research horizon, tech tree, **Research needed**) | Not yet | Yes |
+
+Where a section below depends on this, it says so. Features without data simply do not appear: the **Horizon** flag and **Tech tree** button, for example, are hidden for a set with no technology data. A set you upload offers whatever its export contains.
 
 Uploaded game data stays in your browser. Uploading a file with the same name and mod set replaces the earlier one.
 
@@ -66,7 +79,7 @@ Each row is one recipe: its machine and modules, beacons, the items going in and
 
 Useful moves:
 
-- **Click an ingredient** to find or add a recipe that makes it. For a raw ore or pumped fluid this offers a mining or offshore pump recipe, so the row shows the drills or pumps you need. Mining assumes the base rate (no mining productivity). Without such a row the item stays a raw input.
+- **Click an ingredient** to find or add a recipe that makes it. For a raw ore or pumped fluid this offers a mining or offshore pump recipe (Seablock), so the row shows the drills or pumps you need. Mining assumes the base rate (no mining productivity). Without such a row, and always on Nullius for now, the item stays a raw input.
 - **Right-click a byproduct** to add a recipe that consumes it. Click a byproduct chip to make it the row's **primary output**.
 - **Filter** with the "Filter recipes or items" field in the toolbar to keep only the matching rows.
 - **Right-click the recipe icon** for the row menu: wrap in a sub-factory, absorb a byproduct, remove, and more.
@@ -76,7 +89,7 @@ Useful moves:
 Everything here is in the side panel, with shortcuts in the table itself.
 
 - **Alternate recipe.** Click the machine icon and choose from **Alternate recipe** to switch the row to another recipe for the same product. This resets its modules and beacons.
-- **Machine.** Pick the machine, then fill each module slot. Rows left on **Default** use the default machine of their crafting category, which you can change in the workspace menu under **Default machines** (or with **Make default** in the machine picker). Burner machines also choose their **fuel**.
+- **Machine.** Pick the machine, then fill each module slot. Rows left on **Default** use the default machine of their crafting category, which you can change in the workspace menu under **Default machines** (or with **Make default** in the machine picker). In a data set with fuel data (Seablock), burner machines also choose their **fuel**.
 - **Modules.** The dashed **+** next to the machine fills every slot with one module. The planner only offers modules the machine accepts.
 - **Beacons.** Add one or several beacon configurations (type, count, modules) and how many machines share each beacon. The row's **Effects on this row** adds up speed, productivity and energy effects, and beacon power is included in the row's power.
 - **Pin a rate.** In the **Rate** section, fix a recipe's throughput instead of letting the solver choose. The product chip then carries a pin.
@@ -126,11 +139,11 @@ The table shows how many engines, boilers and solar panels (counted at 70 % of p
 
 The **Horizon** flag in the top bar limits what the pickers offer to recipes, machines, modules and beacons unlocked by the technologies you choose (plus everything available at game start). Use it to plan the first science packs without being offered space-science recipes. A blue dot means targets are set.
 
-The **Tech tree** button opens the technology tree. Drag to pan, scroll to zoom, click a technology to research up to it (with all its prerequisites), and click again to remove it. Hover one to see what it unlocks. The horizon is saved with the plan and only appears for data sets with technology data.
+The **Tech tree** button opens the technology tree. Drag to pan, scroll to zoom, click a technology to research up to it (with all its prerequisites), and click again to remove it. Hover one to see what it unlocks. The horizon is saved with the plan. It only appears for data sets with technology data, which today means Seablock, not Nullius.
 
 ## Warnings
 
-When the plan cannot be solved cleanly, a **warnings** pill appears in the toolbar above the table and lists what the solver found. Typical causes: a goal with no recipe, the same recipe twice in one area, conflicting pinned rates, an area that cannot cover its own need, or a surplus nothing consumes. Click a warning to jump to the row it is about.
+When the plan cannot be solved cleanly, a **warnings** pill appears in the toolbar above the table and lists what the solver found. Typical causes: a goal with no recipe, the same recipe twice in one area, conflicting pinned rates, an area that cannot cover its own need, or a surplus nothing consumes. Many warnings have a **Go to…** link that takes you to the row or block they are about.
 
 ## Save, share and undo
 
@@ -161,7 +174,7 @@ For most plans the defaults are fine. When you want more control, select an ingr
 - **Make it here / Receive it first / Don't make more here** choose whether a block runs its own recipes for an item or prefers a connection.
 - **Import** can be switched off, so a need that cannot be met shows as a shortfall instead of a silent import.
 - **Leftover** can be switched off ("Use it all here") to force a recycling loop that the solver would otherwise skip because the leftover is free.
-- **Served order…** on a Products or Byproducts slot decides who is served first when a source is short, and lets consumers share what is left by percentage.
+- **Served order…** on a Products or Byproducts slot decides who is served first when a source is short. Drag a line, or use **Move up** / **Move down**, to rank the consumers; the lines at the bottom go without first. To make consumers share what is left instead of queueing, drop a line on the middle of another (or press **Share with the line above**): the lines in a bracket split what is left by their percentages, equal until you edit one, and a consumer that needs less than its share passes the spare on to the others. **Reset order** goes back to the solver's order.
 - A recipe can be marked to **run only to absorb a byproduct** from other recipes; rows that only feed it are flagged too.
 - In a block with areas, each area can have its own rule.
 
