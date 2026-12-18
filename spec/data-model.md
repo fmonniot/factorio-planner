@@ -85,7 +85,7 @@ interface Item {
 research horizon uses it to gate machines and beacons (see
 [Technology](#technology)). Several items can place the same entity.
 
-Item fuels carry `fuelValueKj` and `fuelCategory` together; fluid fuels carry `fuelValueKj` only (no category, no burnt result). A burner row burns an item whose `fuelCategory` is in the machine's `fuelCategories`; a fluid-burner row burns a non-hidden fluid with a `fuelValueKj`, or the machine's `fuelFluid` (even if hidden) when set; see [Burner fuel](#burner-fuel) in the solver spec.
+Item fuels carry `fuelValueKj` and `fuelCategory` together; fluid fuels carry `fuelValueKj` only (no category, no burnt result). A burner row burns an item whose `fuelCategory` is in the machine's `fuelCategories`; a fluid-burner row burns a non-hidden fluid with a `fuelValueKj`, or the machine's `fuelFluid` (even if hidden) when set; see [Burner fuel](solver.md#burner-fuel) in the solver spec.
 
 Fluids carry `defaultTemperature` and `maxTemperature` together (bundles exported before they existed have neither). `power:electricity` and `power:heat` have none (heat's temperatures live on the recipes that make and take it). The LP's flow keys read them (see [spec/solver.md](solver.md#fluid-temperatures)). An item id must not contain `@`, `[` or `]`, which the flow keys reserve: `GameDataSchema` rejects a data set that does.
 
