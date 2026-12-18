@@ -11,7 +11,7 @@ rules; how the system works lives in [spec/](spec/), how to use it lives in [REA
 
 A browser-based production planner for Factorio 2.0, built Nullius-first but data-driven (Nullius and Seablock data sets are bundled). Given desired output rates, it solves the production chain — recipes, intermediates, raw inputs, machine counts, power — with a linear program. No backend; everything runs client-side.
 
-→ [spec/overview.md](spec/overview.md) for the product overview, [docs/dev/repository-map.md](docs/dev/repository-map.md) for the repository map, [spec/tech-stack.md](spec/tech-stack.md) and `package.json` for libraries and versions.
+→ [spec/overview.md](spec/overview.md) for the product overview, the Layout section of [CONTRIBUTING.md](CONTRIBUTING.md#layout) for the repository map, [spec/tech-stack.md](spec/tech-stack.md) and `package.json` for libraries and versions.
 
 **Quirks worth knowing:**
 - `vite.config.ts` and `vitest.config.ts` are **separate files**. The `test` key causes a TypeScript error in `UserConfigExport`, so test config lives exclusively in `vitest.config.ts`.
@@ -108,7 +108,7 @@ Read these before making decisions that affect core behaviour:
 
 Four locations, four purposes: `README.md` and `docs/` for players, `CONTRIBUTING.md` and `docs/dev/` for contributors, `spec/` for how the system works, `initiatives/` for work in flight. Follow these rules when adding or editing docs:
 
-0. **README and `docs/` are for players.** [README.md](README.md) is a short, friendly introduction and quick start for end users: no repository paths, no commands for contributors, no feature-by-feature reference. Detailed player-facing guides live in [docs/](docs/user-guide.md) (the [user guide](docs/user-guide.md), the [in-game viewer](docs/in-game-viewer.md) and the [desktop app](docs/desktop-app.md)). Write them in plain language, by task, and link to `spec/ui.md` for exhaustive detail rather than copying it. Contributor material (setup, tests, the [repository map](docs/dev/repository-map.md), the [game-data export recipe](docs/dev/exporting-game-data.md)) goes in [CONTRIBUTING.md](CONTRIBUTING.md) and `docs/dev/`, never in the README.
+0. **README and `docs/` are for players.** [README.md](README.md) is a short, friendly introduction and quick start for end users: no repository paths, no commands for contributors, no feature-by-feature reference. Detailed player-facing guides live in [docs/](docs/user-guide.md) (the [user guide](docs/user-guide.md), the [in-game viewer](docs/in-game-viewer.md) and the [desktop app](docs/desktop-app.md)). Write them in plain language, by task, and link to `spec/ui.md` for exhaustive detail rather than copying it. Contributor material (setup, tests, the [game-data export recipe](docs/dev/exporting-game-data.md)) goes in [CONTRIBUTING.md](CONTRIBUTING.md) and `docs/dev/`, never in the README.
 
 1. **`spec/` is timeless.** Files there describe how the system currently works. No phase markers, no ticket numbers, no `[ ]/[~]/[x]` checklists. If a fact changes, the file changes; old behaviour is not preserved.
 
@@ -137,7 +137,7 @@ After changing source files, update the relevant docs so that a new session can 
 | Solver algorithm (`src/solver/`) | [spec/solver.md](spec/solver.md); [spec/test-synthetic.md](spec/test-synthetic.md) if expected synthetic-case values changed |
 | Data model (`src/data/schema.ts`, `types.ts`) | [spec/data-model.md](spec/data-model.md) |
 | UI behaviour or layout (`src/components/`) | [spec/ui.md](spec/ui.md); [docs/user-guide.md](docs/user-guide.md) if it matters to a player; the README only if the quick start changes |
-| File or directory added/removed/renamed | [repository map](docs/dev/repository-map.md) |
+| Top-level or `src/` directory added/removed/renamed | [Layout](CONTRIBUTING.md#layout) in CONTRIBUTING.md (directory level only; individual files are not listed) |
 | Technology or tooling change | [spec/tech-stack.md](spec/tech-stack.md); Commands section in this file; [CONTRIBUTING.md](CONTRIBUTING.md) |
 | In-game viewer or desktop app setup, downloads or install steps | [docs/in-game-viewer.md](docs/in-game-viewer.md), [docs/desktop-app.md](docs/desktop-app.md) |
 | Backlog item done | Remove it from [initiatives/backlog.md](initiatives/backlog.md) (or update its `[~]` note) |

@@ -10,7 +10,7 @@ Using an AI coding agent? Point it at [CLAUDE.md](CLAUDE.md), which holds the co
 |---|---|
 | Understand what the product is and is not | [spec/overview.md](spec/overview.md) |
 | Understand the solver | [spec/solver.md](spec/solver.md) and the 30 worked cases in [spec/test-synthetic.md](spec/test-synthetic.md) |
-| Find the code for something | [docs/dev/repository-map.md](docs/dev/repository-map.md) |
+| Find the code for something | [Layout](#layout) below |
 | Know how a screen is meant to behave | [spec/ui.md](spec/ui.md) |
 | See the data formats | [spec/data-model.md](spec/data-model.md) |
 | Know why we chose a library or tool | [spec/tech-stack.md](spec/tech-stack.md) |
@@ -18,6 +18,33 @@ Using an AI coding agent? Point it at [CLAUDE.md](CLAUDE.md), which holds the co
 | Regenerate or add game data | [docs/dev/exporting-game-data.md](docs/dev/exporting-game-data.md) |
 
 The stack is React, TypeScript, Vite, Zustand, Zod and Tailwind. Everything runs client-side; there is no backend.
+
+## Layout
+
+Directory by directory. File names are descriptive and each directory is small enough to browse, so this stops at the directory level; to find something finer, search the code.
+
+| Path | What it holds |
+|---|---|
+| `src/main.tsx` | Entry point: wires persistence and the debounced auto-solve, then mounts the UI |
+| `src/solver/` | The linear-program solver: builds a block's flow matrix, solves it, resolves connections between blocks and areas. Start at `index.ts`; the design is in [spec/solver.md](spec/solver.md) |
+| `src/data/` | `schema.ts` (Zod schemas, the source of truth for all types), game-data loading, research-horizon and machine/module rules |
+| `src/store/` | Zustand stores: the plan, game data, uploads (IndexedDB), the solve result, the plan list, UI state, persistence |
+| `src/components/` | The React UI. `factory/` has the plan library, production table, summary panel and the side panel; the rest are shared pickers, menus, dialogs and the tooltip layer |
+| `src/viewer/` | The planner's side of the in-game viewer: the connection to the bridge and its troubleshooting steps |
+| `src/snapshot/` | The snapshot sent to the in-game viewer: its schema and the projection from a plan and its solve |
+| `src/desktop/` | The desktop app's self-update as the page sees it |
+| `src/utils/`, `src/test/` | Small helpers, and shared test fixtures and fakes |
+| `public/data/` | The bundled game data sets, `nullius/` and `kompetenz-seablock/`, each with `game-data.json`, `info.json` and `icons/` |
+| `scripts/` | Node scripts: the game-data export and its patch modes ([exporting game data](docs/dev/exporting-game-data.md)), icon optimisation, the contract generator, the doc-link check and developer tools. Tests in `scripts/__tests__/` |
+| `e2e/` | Playwright specs, with plan fixtures in `e2e/fixtures/` and helpers in `e2e/support/` |
+| `contract/` | Generated and checked in: the snapshot's JSON Schema, fixtures and wire-protocol datagrams that the Lua and Rust tests read. Regenerate with `npm run contract` |
+| `bridge/` | The in-game viewer's bridge, a Rust workspace (`lib/` the library, `bin/` the executable) |
+| `mod/` | The in-game viewer's Factorio mod, in Lua ([mod/README.md](mod/README.md)) |
+| `src-tauri/` | The desktop app wrapper (Tauri 2), which runs the bridge in-process |
+| `spec/` | How the system works today |
+| `initiatives/` | The backlog, work in flight and the archive of finished work |
+| `docs/` | Player guides, and contributor reference in `docs/dev/` |
+| `.github/workflows/` | CI (tests, mod, bridge, desktop) and the release and deploy workflows |
 
 ## Set up
 
@@ -73,7 +100,7 @@ When you change behaviour, change the docs in the same pull request:
 | The solver | [spec/solver.md](spec/solver.md), and [spec/test-synthetic.md](spec/test-synthetic.md) if a case's value moved |
 | The data model (`src/data/schema.ts`) | [spec/data-model.md](spec/data-model.md) |
 | Something users see or click | [spec/ui.md](spec/ui.md), and [docs/user-guide.md](docs/user-guide.md) if it matters to a player |
-| Files or directories | [docs/dev/repository-map.md](docs/dev/repository-map.md) |
+| A top-level directory | [Layout](#layout) below |
 | Tooling or technology | [spec/tech-stack.md](spec/tech-stack.md) and this page |
 | A backlog item | Remove it from [initiatives/backlog.md](initiatives/backlog.md) |
 
