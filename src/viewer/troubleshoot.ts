@@ -36,7 +36,7 @@ type Part = Pick<TroubleshootStep, 'tone' | 'state' | 'detail' | 'code'>
 const WAITING: Part = { tone: 'idle', state: 'Waiting' }
 const RUNNING: Part = { tone: 'ok', state: 'Running' }
 
-/** The command that starts the bridge, as the README gives it. */
+/** The command that starts the bridge, as the in-game viewer guide gives it. */
 export const BRIDGE_COMMAND = 'factorio-planner-bridge'
 
 export function troubleshootSteps(state: ConnectionState, host?: DesktopHost): TroubleshootStep[] {

@@ -15,7 +15,7 @@ and preprocessors have already run.
 
 A game-data bundle is a single JSON file. It is produced offline by
 `scripts/build-game-data.js` from the raw prototype dump that `factorio --dump-data`
-writes (see the README for the commands). The app loads it at runtime through
+writes (see [docs/dev/exporting-game-data.md](../docs/dev/exporting-game-data.md) for the commands). The app loads it at runtime through
 `parseGameData` / `loadGameDataFromJson` (`src/data/loader.ts`), which validate it
 against `GameDataSchema` and throw `GameDataLoadError` on failure.
 
@@ -85,7 +85,7 @@ interface Item {
 research horizon uses it to gate machines and beacons (see
 [Technology](#technology)). Several items can place the same entity.
 
-Item fuels carry `fuelValueKj` and `fuelCategory` together; fluid fuels carry `fuelValueKj` only (no category, no burnt result). A burner row burns an item whose `fuelCategory` is in the machine's `fuelCategories`; a fluid-burner row burns a non-hidden fluid with a `fuelValueKj`, or the machine's `fuelFluid` (even if hidden) when set; see [Burner fuel](#burner-fuel) in the solver spec.
+Item fuels carry `fuelValueKj` and `fuelCategory` together; fluid fuels carry `fuelValueKj` only (no category, no burnt result). A burner row burns an item whose `fuelCategory` is in the machine's `fuelCategories`; a fluid-burner row burns a non-hidden fluid with a `fuelValueKj`, or the machine's `fuelFluid` (even if hidden) when set; see [Burner fuel](solver.md#burner-fuel) in the solver spec.
 
 Fluids carry `defaultTemperature` and `maxTemperature` together (bundles exported before they existed have neither). `power:electricity` and `power:heat` have none (heat's temperatures live on the recipes that make and take it). The LP's flow keys read them (see [spec/solver.md](solver.md#fluid-temperatures)). An item id must not contain `@`, `[` or `]`, which the flow keys reserve: `GameDataSchema` rejects a data set that does.
 
@@ -221,7 +221,7 @@ parser accepts W, kW, MW, GW and TW suffixes, and a bare number is read as watts
 
 Generation machines (`boiler`, `generator`, `burner-generator`, `reactor`, `solar-panel`, from the power export) draw no power: `energyUsageKw` 0, `drainKw` 0, `energyType: 'void'`, no module slots and no allowed effects. Their energy is the recipe.
 
-`allowedModuleCategories` (the prototype's `allowed_module_categories`, sorted) is matched against a module's `category`: a module goes into a machine or beacon only if its effects are allowed (`allowedEffects`) and its category is listed. Absent means every category, and `[]` none. Only entities with module slots carry it, drills included; offshore pumps and the generation machines do not. A bundle exported before the field existed lacks it, so every category is accepted there; `node scripts/build-game-data.js --patch-module-categories` (see the README) adds it to an existing bundle (the Nullius bundle is not patched). The rule is shared by the pickers, the solver's `module-not-allowed` warning and the per-slot rings of the side panel, and so are the recipe rules (a module's limitation lists, productivity on a recipe that disallows it) (`src/data/moduleRules.ts`).
+`allowedModuleCategories` (the prototype's `allowed_module_categories`, sorted) is matched against a module's `category`: a module goes into a machine or beacon only if its effects are allowed (`allowedEffects`) and its category is listed. Absent means every category, and `[]` none. Only entities with module slots carry it, drills included; offshore pumps and the generation machines do not. A bundle exported before the field existed lacks it, so every category is accepted there; `node scripts/build-game-data.js --patch-module-categories` (see [docs/dev/exporting-game-data.md](../docs/dev/exporting-game-data.md)) adds it to an existing bundle (the Nullius bundle is not patched). The rule is shared by the pickers, the solver's `module-not-allowed` warning and the per-slot rings of the side panel, and so are the recipe rules (a module's limitation lists, productivity on a recipe that disallows it) (`src/data/moduleRules.ts`).
 
 ### Module
 
@@ -486,7 +486,7 @@ Things to keep in mind when reading a bundle:
   default to empty and the horizon feature is hidden). `node
   scripts/build-game-data.js --patch-technologies` adds it to an existing bundle
   without re-exporting recipes or the other icons (it writes the cost and the
-  technology icons); see the README. A bundle may also have technologies without
+  technology icons); see [docs/dev/exporting-game-data.md](../docs/dev/exporting-game-data.md). A bundle may also have technologies without
   `cost` or icons; the tech tree then falls back to a letter placeholder and no
   cost line.
 - Approximate size of the committed Nullius bundle, for orientation only (it
