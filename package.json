@@ -42,7 +42,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "^5.1.2",
-    "adm-zip": "^0.6.1",
+    "adm-zip": "^0.7.2",
     "ajv": "^8.20.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
